@@ -2,7 +2,11 @@
 
 <section class="users-hero" id="users-page" data-is-admin="<%= isAdmin ? 'true' : 'false' %>">
     <h1>User Management</h1>
-    <p>View account information and manage user.</p>
+    <p>
+        <%= isAdmin
+            ? 'View account information and manage users.'
+            : 'View your account information.' %>
+    </p>
 </section>
 
 <section class="users-catalog">
