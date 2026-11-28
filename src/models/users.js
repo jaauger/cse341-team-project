@@ -45,7 +45,7 @@ const updateUserRole = async (id, roleName) => {
     return await User.findByIdAndUpdate(
         id,
         { role: role._id },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).populate('role');
 };
 
