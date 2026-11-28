@@ -448,19 +448,84 @@ router.get('/schedules', getAllSchedules);
  * @openapi
  * /trips:
  *   get:
- *     summary: Get all trips
- *     description: Returns the available trips in the Kizuna Rail database.
+ *     summary: Get paginated trips
+ *     description: Returns a paginated list of trips in the Kizuna Rail database.
  *     tags:
  *       - Trips
+ *     parameters:
+ *       - name: page
+ *         in: query
+ *         required: false
+ *         description: Page number to retrieve.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *       - name: limit
+ *         in: query
+ *         required: false
+ *         description: Number of trips per page.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 10
  *     responses:
  *       '200':
  *         description: Successfully retrieved trip data.
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 type: object
+ *               type: object
+ *               properties:
+ *                 trips:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     totalItems:
+ *                       type: integer
+ *                       minimum: 0
+ *                     totalPages:
+ *                       type: integer
+ *                       minimum: 0
+ *                     currentPage:
+ *                       type: integer
+ *                       minimum: 1
+ *                     itemsPerPage:
+ *                       type: integer
+ *                       minimum: 1
+ *                       maximum: 50
+ *                     hasNextPage:
+ *                       type: boolean
+ *                     hasPreviousPage:
+ *                       type: boolean
+ *                 query:
+ *                   type: object
+ *                   properties:
+ *                     search:
+ *                       type: string
+ *                       example: ''
+ *                     filters:
+ *                       type: object
+ *                       example: {}
+ *                     sortBy:
+ *                       type: string
+ *                       example: name
+ *                     sortOrder:
+ *                       type: string
+ *                       example: asc
+ *       '400':
+ *         description: Invalid pagination parameters.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
  *       '500':
  *         description: Internal server error.
  */
