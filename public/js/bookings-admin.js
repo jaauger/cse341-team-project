@@ -78,9 +78,9 @@ const readErrorMessage = async (response, fallback) => {
  * LOGIC: Keep the current page of bookings and the current filters in
  *   memory (the "notepad"). Draw the cards from that list. Previous and
  *   Next ask the API for another page with the same filters. Apply and
- *   Clear change the filters and go back to page 1. After an edit, swap the
- *   one booking in memory. After a delete, ask the API for the current page
- *   again.
+ *   Clear change the filters and go back to page 1. After an edit or
+ *   delete, ask the API for the current page again using the active
+ *   filters.
  * WHY WE NEED IT: The Bookings feature (issue #16) asks for the page to be
  *   filled in by client-side JavaScript calling the bookings API. Feature
  *   Set 4 (issue #19) asks that updates and deletes refresh the list
@@ -136,6 +136,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let ticketClasses = [];
     let editingId = null;
     let filters = { ticketClass: '', startDate: '', endDate: '' };
+    let isBusy = false;
 
     /*
      * PLAIN ENGLISH: Show a short message at the top of the list, like
@@ -164,7 +165,70 @@ document.addEventListener('DOMContentLoaded', async () => {
      * LEARNING GAP: some(Boolean) is a short way to ask "is at least one of
      *   these not empty?" An empty string '' counts as false.
      */
+
     const hasActiveFilters = () => Object.values(filters).some(Boolean);
+
+    /*
+     * PLAIN ENGLISH: Turn the filter controls on or off while loading bookings.
+     * LOGIC: Find every input, select, and button inside the filter form
+     *   and set its disabled property.
+     * WHY WE NEED IT: Prevent overlapping filter requests from displaying
+     *   results that do not match the currently selected filters.
+     */
+
+    const setFilterControlsDisabled = (disabled) => {
+        if (!filterFormEl) {
+            return;
+        }
+
+        filterFormEl.querySelectorAll('input, select, button')
+            .forEach((control) => {
+                control.disabled = disabled;
+            });
+    };
+
+    /*
+     * PLAIN ENGLISH: Make the filter boxes match the active filters.
+     * LOGIC: Copy the saved filter values back into the form controls.
+     * WHY WE NEED IT: If the server rejects a filter request, the visible
+     *   controls should match the filters that are still being used.
+     */
+    const restoreFilterControls = () => {
+        if (filterClassEl && filterStartEl && filterEndEl) {
+            filterClassEl.value = filters.ticketClass;
+            filterStartEl.value = filters.startDate;
+            filterEndEl.value = filters.endDate;
+        }
+    };
+
+    /*
+     * PLAIN ENGLISH: Lock or unlock booking interactions.
+     * LOGIC: Remember whether a request is processing and disable
+     *   the filter, pagination, and booking action controls.
+     * WHY WE NEED IT: Prevent users from starting another operation
+     *   before the current operation has finished.
+     */
+    const setBusy = (busy) => {
+        isBusy = busy;
+
+        setFilterControlsDisabled(busy);
+
+        if (busy) {
+            if (prevButtonEl) {
+                prevButtonEl.disabled = true;
+            }
+
+            if (nextButtonEl) {
+                nextButtonEl.disabled = true;
+            }
+        } else {
+            renderPagination();
+        }
+
+        listEl.querySelectorAll('button').forEach((button) => {
+            button.disabled = busy;
+        });
+    };
 
     /*
      * PLAIN ENGLISH: Add the real ticket classes to the filter dropdown.
@@ -425,39 +489,52 @@ document.addEventListener('DOMContentLoaded', async () => {
      *   query: {...} }, the same shape as the trains API, so we read
      *   data.bookings. The page does not need the query card to draw the
      *   list, because it already knows which filters it sent.
-     *   Both page buttons are turned off while waiting, so a quick double
-     *   click cannot ask for two pages at once.
+     *   The pagination buttons and filter controls are disabled while
+     *   waiting to prevent overlapping requests. The finally block restores
+     *   the filter controls whether the request succeeds or fails.
      *   If something fails, this throws an error, and the code that called
      *   it decides which message to show.
      */
     const loadBookings = async (page) => {
-        if (prevButtonEl && nextButtonEl) {
-            prevButtonEl.disabled = true;
-            nextButtonEl.disabled = true;
+
+        const wasBusy = isBusy;
+        setBusy(true);
+
+        try {
+            const response = await fetch(buildBookingsUrl(page));
+
+            if (!response.ok) {
+                const reason = await readErrorMessage(
+                    response,
+                    `Failed to load bookings (${response.status})`
+                );
+                throw new Error(reason);
+            }
+
+            const data = await response.json();
+
+            if (!data || !Array.isArray(data.bookings) || !data.pagination) {
+                throw new Error('Bookings data was not in the expected shape');
+            }
+
+            if (
+                data.bookings.length === 0 &&
+                data.pagination.totalPages > 0 &&
+                page > data.pagination.totalPages
+            ) {
+                await loadBookings(data.pagination.totalPages);
+                return;
+            }
+
+            bookings = data.bookings;
+            pagination = data.pagination;
+            currentPage = data.pagination.currentPage;
+
+            renderBookings();
+            renderPagination();
+        } finally {
+            setBusy(wasBusy);
         }
-
-        const response = await fetch(buildBookingsUrl(page));
-        if (!response.ok) {
-            const reason = await readErrorMessage(response, `Failed to load bookings (${response.status})`);
-            throw new Error(reason);
-        }
-
-        const data = await response.json();
-        if (!data || !Array.isArray(data.bookings) || !data.pagination) {
-            throw new Error('Bookings data was not in the expected shape');
-        }
-
-        if (data.bookings.length === 0 && data.pagination.totalPages > 0 && page > data.pagination.totalPages) {
-            await loadBookings(data.pagination.totalPages);
-            return;
-        }
-
-        bookings = data.bookings;
-        pagination = data.pagination;
-        currentPage = data.pagination.currentPage;
-
-        renderBookings();
-        renderPagination();
     };
 
     /*
@@ -472,6 +549,9 @@ document.addEventListener('DOMContentLoaded', async () => {
      *   filters in memory.
      */
     const goToPage = async (page) => {
+        if (isBusy) {
+            return;
+        }
         editingId = null;
 
         try {
@@ -494,7 +574,8 @@ document.addEventListener('DOMContentLoaded', async () => {
      * LOGIC: Remember the old filters. Save the new ones, close any open
      *   edit form, hide old messages, and load page 1. If the server says
      *   no (for example, 400 "startDate must be on or before endDate"),
-     *   show its reason in red and go back to the old filters.
+     *   show its reason in red, restore the previous filters in memory
+     *   and in the visible form controls, and redraw the existing results.
      * WHY WE NEED IT: Issue #43 says applying or clearing filters goes back
      *   to page 1, and bad filters get a clear message.
      * LEARNING GAP: Why page 1? If you were on page 3 of ALL bookings and
@@ -504,7 +585,11 @@ document.addEventListener('DOMContentLoaded', async () => {
      *   The server is the one that checks the dates. The page does not
      *   repeat that check, so the rules live in one place.
      */
+
     const applyFilters = async (newFilters) => {
+        if (isBusy) {
+            return;
+        }
         const previousFilters = filters;
         filters = newFilters;
         editingId = null;
@@ -518,7 +603,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (error) {
             console.error('Error applying filters:', error);
             filters = previousFilters;
-            showMessage(error.message || 'Could not apply the filters. Please try again.', true);
+            restoreFilterControls();
+            showMessage(
+                error.message || 'Could not apply the filters. Please try again.',
+                true
+            );
+            renderBookings();
             renderPagination();
         }
     };
@@ -587,10 +677,15 @@ document.addEventListener('DOMContentLoaded', async () => {
      *   should slide up into the empty spot, and "Page X of Y" must update.
      */
     const deleteBooking = async (id) => {
+        if (isBusy) {
+            return;
+        }
         const confirmed = window.confirm(`Delete booking ${id}? This cannot be undone.`);
         if (!confirmed) {
             return;
         }
+
+        setBusy(true);
 
         try {
             const response = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
@@ -601,8 +696,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (editingId === id) {
                     editingId = null;
                 }
-                await loadBookings(currentPage);
-                showMessage(`Booking ${id} was deleted.`);
+
+                try {
+                    await loadBookings(currentPage);
+                    showMessage(`Booking ${id} was deleted.`);
+                } catch (error) {
+                    console.error('Error refreshing bookings after deletion:', error);
+                    showMessage(
+                        `Booking ${id} was deleted, but the list could not be refreshed. Please reload the page.`,
+                        true
+                    );
+                }
+
                 return;
             }
 
@@ -611,20 +716,34 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (error) {
             console.error('Error deleting booking:', error);
             showMessage('Could not delete the booking. Please try again.', true);
+
+        } finally {
+            setBusy(false);
         }
     };
 
     /*
-     * PLAIN ENGLISH: Save the edit form for one booking.
-     * LOGIC: Send PUT with the form data as JSON. On 200, swap the old
-     *   booking in memory for the updated one, close the form, redraw, and
-     *   show a message. Otherwise, show the server's reason inside the form.
-     * LEARNING GAP: The Content-Type header tells the server "this is
-     *   JSON," so express.json() in app.js can read it into req.body.
-     *   An edit does not change how many bookings there are, so the page
-     *   does not need to be reloaded from the server.
-     */
+    * PLAIN ENGLISH: Save the edit form for one booking.
+    * LOGIC: Send PUT with the form data as JSON. On success, close the
+    *   edit form and reload the current page using the active filters.
+    *   Otherwise, show the server's reason inside the form.
+    * WHY WE NEED IT: Changing a ticket class or passenger email can
+    *   change whether a booking belongs in the current filtered list.
+    *   Reloading the page keeps the results and pagination totals correct.
+    * LEARNING GAP: The Content-Type header tells the server "this is
+    *   JSON," so express.json() in app.js can read it into req.body.
+    *   A successful update and a successful list refresh are separate
+    *   operations. If the refresh fails, tell the user the booking was
+    *   still saved rather than reporting that the update failed.
+    */
+
     const saveBooking = async (id, formEl) => {
+        if (isBusy) {
+            return;
+        }
+
+        setBusy(true);
+
         const errorLineEl = formEl.querySelector('[data-field="edit-error"]');
         errorLineEl.hidden = true;
 
@@ -636,11 +755,20 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
 
             if (response.ok) {
-                const updated = await response.json();
-                bookings = bookings.map((booking) => (booking.id === id ? updated : booking));
                 editingId = null;
-                renderBookings();
-                showMessage(`Booking ${id} was updated.`);
+
+                try {
+                    await loadBookings(currentPage);
+                    showMessage(`Booking ${id} was updated.`);
+                } catch (error) {
+                    console.error('Error refreshing bookings after update:', error);
+                    showMessage(
+                        `Booking ${id} was updated, but the list could not be refreshed. Please reload the page.`,
+                        true
+                    );
+                    renderPagination();
+                }
+
                 return;
             }
 
@@ -651,6 +779,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.error('Error updating booking:', error);
             errorLineEl.textContent = 'Could not save the booking. Please try again.';
             errorLineEl.hidden = false;
+
+        } finally {
+            setBusy(false);
         }
     };
 
@@ -664,6 +795,9 @@ document.addEventListener('DOMContentLoaded', async () => {
      *   new listeners to every button every time.
      */
     listEl.addEventListener('click', (event) => {
+        if (isBusy) {
+            return;
+        }
         const buttonEl = event.target.closest('[data-action]');
         if (!buttonEl) {
             return;
@@ -712,6 +846,9 @@ document.addEventListener('DOMContentLoaded', async () => {
      *   never downloads all of them and hides the rest. The server decides
      *   which 10 to send, and the server does the filtering too.
      */
+
+    setBusy(true);
+
     try {
         await loadTicketClasses();
         await loadBookings(1);
@@ -728,5 +865,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             errorEl.hidden = false;
             errorEl.textContent = 'Unable to load bookings right now. Please try again in a moment.';
         }
+    } finally {
+        setBusy(false);
     }
 });
