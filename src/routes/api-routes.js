@@ -1029,11 +1029,11 @@ router.delete('/bookings/:id', requireApiLogin, deleteBooking);
  *             example:
  *               users: []
  *               pagination:
- *                 totalItems: 13
- *                 totalPages: 2
+ *                 totalItems: 0
+ *                 totalPages: 0
  *                 currentPage: 1
  *                 itemsPerPage: 10
- *                 hasNextPage: true
+ *                 hasNextPage: false
  *                 hasPreviousPage: false
  *               query:
  *                 sortBy: username
