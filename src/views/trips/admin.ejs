@@ -1,8 +1,48 @@
+<!-- Include shared page header markup and styles -->
 <%- include('../partials/header') %>
 
 <section class="trip-admin">
     <h1>Trip Administration</h1>
+
+    <!-- PR 2: Filter trips by Region or Season and search by keyword across name/description -->
+    <form id="trip-filter-form" class="trip-filters">
+        <label for="trip-search-input">Search</label>
+        <input
+            id="trip-search-input"
+            name="search"
+            type="search"
+            placeholder="Search trip name or description..."
+        />
+
+        <label for="trip-region-filter">Region</label>
+        <select id="trip-region-filter" name="region">
+            <option value="">All Regions</option>
+            <option value="Hokkaido">Hokkaido</option>
+            <option value="Tohoku">Tohoku</option>
+            <option value="Kanto">Kanto</option>
+            <option value="Chubu">Chubu</option>
+            <option value="Kansai">Kansai</option>
+            <option value="Kyushu">Kyushu</option>
+        </select>
+
+        <label for="trip-season-filter">Season</label>
+        <select id="trip-season-filter" name="season">
+            <option value="">All Seasons</option>
+            <option value="Spring">Spring</option>
+            <option value="Summer">Summer</option>
+            <option value="Autumn">Autumn</option>
+            <option value="Winter">Winter</option>
+        </select>
+
+        <button type="submit">Apply Filters</button>
+        <!-- Resets all filter inputs and reloads unfiltered page 1 -->
+        <button type="button" id="trip-reset-filters-btn">Reset</button>
+    </form>
+
+    <!-- Live status area for loading, empty-result, success, or error messages -->
     <p id="trip-status-message" role="status" aria-live="polite"></p>
+
+    <!-- Container where client-side JavaScript renders the current page of trip cards -->
     <div id="trip-list" class="trip-admin-list">
         <p>Loading trips...</p>
     </div>
@@ -15,6 +55,7 @@
     </nav>
 </section>
 
+<!-- Card template cloned for each trip so values are safely inserted with textContent -->
 <template id="trip-card-template">
     <article class="trip-card" data-trip-id="">
         <h2 class="trip-name"></h2>
@@ -37,90 +78,4 @@
         </p>
         <div class="trip-card-actions">
             <button type="button" data-action="edit">Edit</button>
-            <button type="button" data-action="delete">Delete</button>
-        </div>
-    </article>
-</template>
-
-<template id="trip-edit-template">
-    <form class="trip-edit-form" data-trip-id="">
-        <div class="form-field">
-            <label>
-                Trip Name
-                <input type="text" name="name" required />
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Description
-                <textarea name="description" rows="3"></textarea>
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Start Station
-                <select name="startStation" required></select>
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                End Station
-                <select name="endStation" required></select>
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Region
-                <input type="text" name="region" required />
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Duration
-                <input type="text" name="duration" required />
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Distance (km)
-                <input type="number" name="distance" min="1" required />
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Best Season
-                <input type="text" name="bestSeason" />
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Operating Months (comma-separated numbers 1-12)
-                <input type="text" name="operatingMonths" required />
-            </label>
-        </div>
-
-        <div class="form-field">
-            <label>
-                Schedules (hold Ctrl/Cmd to select multiple existing schedules)
-                <select name="schedules" multiple size="5"></select>
-            </label>
-        </div>
-
-        <div class="form-actions">
-            <button type="submit">Save Changes</button>
-            <button type="button" data-action="cancel">Cancel</button>
-        </div>
-    </form>
-</template>
-
-<script src="/js/trips-admin.js" defer></script>
-
-<%- include('../partials/footer') %>
+            <button type="button" data-action="delete">
