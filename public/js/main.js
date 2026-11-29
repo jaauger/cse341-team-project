@@ -42,141 +42,221 @@ const hookTripsCatalog = async () => {
     const loadingEl = document.getElementById('trips-loading');
     const errorEl = document.getElementById('trips-error');
     const emptyEl = document.getElementById('trips-empty');
+    const paginationEl = document.getElementById('trips-pagination');
+    const prevButton = document.getElementById('trips-prev');
+    const nextButton = document.getElementById('trips-next');
+    const pageInfoEl = document.getElementById('trips-page-info');
+    const paginationSummaryEl = document.getElementById('trips-pagination-summary');
 
-    if (!listEl || !templateEl || !regionSelect || !seasonSelect) {
+    if (
+        !listEl || !templateEl || !regionSelect || !seasonSelect ||
+        !loadingEl || !errorEl || !emptyEl ||
+        !paginationEl || !prevButton || !nextButton ||
+        !pageInfoEl || !paginationSummaryEl
+    ) {
         return;
     }
 
-    try {
-        const response = await fetch('/api/trips');
-        if (!response.ok) {
-            throw new Error(`Failed to load trips (${response.status})`);
+    let currentPage = 1;
+    const itemsPerPage = 10;
+    let isLoading = false;
+
+    const updatePagination = (pagination, tripCount) => {
+        currentPage = pagination.currentPage;
+
+        pageInfoEl.textContent = pagination.totalPages === 0
+            ? 'Page 0 of 0'
+            : `Page ${currentPage} of ${pagination.totalPages}`;
+
+        prevButton.disabled = !pagination.hasPreviousPage;
+        nextButton.disabled = !pagination.hasNextPage;
+
+        const firstItem = (currentPage - 1) * pagination.itemsPerPage + 1;
+        const lastItem = firstItem + tripCount - 1;
+
+        paginationSummaryEl.textContent = tripCount === 0
+            ? `Showing 0 of ${pagination.totalItems} trips`
+            : `Showing ${firstItem}–${lastItem} of ${pagination.totalItems} trips`;
+
+        paginationEl.hidden = false;
+    };
+
+    const loadTrips = async (page) => {
+
+        if (isLoading) {
+            return;
         }
 
-        const trips = await response.json();
-        if (!Array.isArray(trips)) {
-            throw new Error('Trip API response was not an array');
-        }
+        isLoading = true;
+        loadingEl.hidden = false;
+        errorEl.hidden = true;
+        emptyEl.hidden = true;
+        regionSelect.disabled = true;
+        seasonSelect.disabled = true;
+        prevButton.disabled = true;
+        nextButton.disabled = true;
 
-        const regions = [...new Set(trips.map((trip) => trip.region).filter(Boolean))].sort();
-        const seasons = [...new Set(trips.map((trip) => trip.bestSeason).filter(Boolean))].sort();
-        const addOptions = (select, defaultLabel, values) => {
-            const options = [new Option(defaultLabel, 'all')];
-            values.forEach((value) => {
-                options.push(new Option(`${value.charAt(0).toUpperCase()}${value.slice(1)}`, value));
+        try {
+            const pageUrl = new URL(window.location.href);
+            const initialRegion = pageUrl.searchParams.get('region')?.trim() || 'all';
+            const initialSeason = pageUrl.searchParams.get('season')?.trim() || 'all';
+
+            const params = new URLSearchParams({
+                page: String(page),
+                limit: String(itemsPerPage)
             });
-            select.replaceChildren(...options);
-        };
 
-        addOptions(regionSelect, 'All Regions', regions);
-        addOptions(seasonSelect, 'Any Season', seasons);
+            if (initialRegion !== 'all') {
+                params.set('region', initialRegion);
+            }
 
-        const pageUrl = new URL(window.location.href);
-        const initialRegion = pageUrl.searchParams.get('region');
-        const initialSeason = pageUrl.searchParams.get('season');
-        if (regions.includes(initialRegion)) {
-            regionSelect.value = initialRegion;
-        }
-        if (seasons.includes(initialSeason)) {
-            seasonSelect.value = initialSeason;
-        }
+            if (initialSeason !== 'all') {
+                params.set('season', initialSeason);
+            }
 
-        const cards = [];
-        const fragment = document.createDocumentFragment();
+            const response = await fetch(`/api/trips?${params.toString()}`);
+            if (!response.ok) {
+                throw new Error(`Failed to load trips (${response.status})`);
+            }
 
-        trips.forEach((trip) => {
-            const card = templateEl.content.cloneNode(true);
-            const cardEl = card.querySelector('.route-card');
-            const setText = (field, value) => {
-                card.querySelector(`[data-field="${field}"]`).textContent = value ?? '';
+            const data = await response.json();
+            const trips = data.trips;
+            const pagination = data.pagination;
+            if (!Array.isArray(trips) || !pagination ||
+                typeof pagination !== 'object' || Array.isArray(pagination)) {
+                throw new Error('Invalid paginated trip API response');
+            }
+
+            const { availableFilters } = data;
+
+            if (!Array.isArray(availableFilters?.regions) ||
+                !Array.isArray(availableFilters?.seasons)) {
+                throw new Error('Invalid available filters');
+            }
+
+            const addOptions = (select, defaultLabel, values, selectedValue) => {
+                const options = [new Option(defaultLabel, 'all')];
+
+                values.forEach((value) => {
+                    options.push(new Option(
+                        `${value.charAt(0).toUpperCase()}${value.slice(1)}`,
+                        value
+                    ));
+                });
+
+                if (selectedValue !== 'all' && !values.includes(selectedValue)) {
+                    options.push(new Option(selectedValue, selectedValue));
+                }
+
+                select.replaceChildren(...options);
+                select.value = selectedValue;
             };
 
-            if (trip.region) {
-                cardEl.classList.add(trip.region);
-            }
-            setText('name', trip.name);
-            setText('region', trip.region);
-            setText('startStation', trip.startStation);
-            setText('endStation', trip.endStation);
-            setText('duration', trip.duration);
-            setText('distance', trip.distance);
-            setText('description', trip.description);
+            addOptions(regionSelect, 'All Regions', availableFilters.regions, initialRegion);
+            addOptions(seasonSelect, 'Any Season', availableFilters.seasons, initialSeason);
 
-            const seasonBadge = card.querySelector('[data-field="bestSeason"]');
-            if (trip.bestSeason) {
-                seasonBadge.textContent = `Best in ${trip.bestSeason}`;
-                seasonBadge.classList.add(`season-${trip.bestSeason}`);
-            } else {
-                seasonBadge.hidden = true;
-            }
+            const fragment = document.createDocumentFragment();
 
-            const highlights = card.querySelector('[data-field="highlights"]');
-            (trip.highlights || []).forEach((highlight) => {
-                const tag = document.createElement('span');
-                tag.className = 'highlight-tag';
-                tag.textContent = highlight;
-                highlights.appendChild(tag);
-            });
-            if (!highlights.childElementCount) {
-                highlights.closest('.highlights').hidden = true;
-            }
+            trips.forEach((trip) => {
+                const card = templateEl.content.cloneNode(true);
+                const cardEl = card.querySelector('.route-card');
+                const setText = (field, value) => {
+                    card.querySelector(`[data-field="${field}"]`).textContent = value ?? '';
+                };
 
-            card.querySelector('[data-field="details-link"]').href =
-                `/trips/${encodeURIComponent(trip.id)}`;
-            cards.push(cardEl);
-            fragment.appendChild(card);
-        });
-
-        listEl.replaceChildren(templateEl, fragment);
-
-        const applyFilters = (updateUrl = true) => {
-            const selectedRegion = regionSelect.value;
-            const selectedSeason = seasonSelect.value;
-            let visibleCount = 0;
-
-            cards.forEach((card) => {
-                const matchesRegion = selectedRegion === 'all' || card.classList.contains(selectedRegion);
-                const matchesSeason = selectedSeason === 'all' ||
-                    card.querySelector('[data-field="bestSeason"]').classList.contains(`season-${selectedSeason}`);
-                card.hidden = !matchesRegion || !matchesSeason;
-                if (!card.hidden) {
-                    visibleCount += 1;
+                if (trip.region) {
+                    cardEl.classList.add(trip.region);
                 }
+                setText('name', trip.name);
+                setText('region', trip.region);
+                setText('startStation', trip.startStation);
+                setText('endStation', trip.endStation);
+                setText('duration', trip.duration);
+                setText('distance', trip.distance);
+                setText('description', trip.description);
+
+                const seasonBadge = card.querySelector('[data-field="bestSeason"]');
+                if (trip.bestSeason) {
+                    seasonBadge.textContent = `Best in ${trip.bestSeason}`;
+                    seasonBadge.classList.add(`season-${trip.bestSeason}`);
+                } else {
+                    seasonBadge.hidden = true;
+                }
+
+                const highlights = card.querySelector('[data-field="highlights"]');
+                (trip.highlights || []).forEach((highlight) => {
+                    const tag = document.createElement('span');
+                    tag.className = 'highlight-tag';
+                    tag.textContent = highlight;
+                    highlights.appendChild(tag);
+                });
+                if (!highlights.childElementCount) {
+                    highlights.closest('.highlights').hidden = true;
+                }
+
+                card.querySelector('[data-field="details-link"]').href =
+                    `/trips/${encodeURIComponent(trip.id)}`;
+                fragment.appendChild(card);
             });
 
-            if (emptyEl) {
-                emptyEl.hidden = visibleCount > 0;
-            }
+            listEl.replaceChildren(templateEl, fragment);
 
-            if (updateUrl) {
-                const url = new URL(window.location.href);
-                selectedRegion === 'all'
-                    ? url.searchParams.delete('region')
-                    : url.searchParams.set('region', selectedRegion);
-                selectedSeason === 'all'
-                    ? url.searchParams.delete('season')
-                    : url.searchParams.set('season', selectedSeason);
-                window.history.replaceState(null, '', url);
-            }
-        };
 
-        regionSelect.addEventListener('change', () => applyFilters());
-        seasonSelect.addEventListener('change', () => applyFilters());
-        applyFilters(false);
+            emptyEl.hidden = trips.length > 0;
+            updatePagination(pagination, trips.length);
 
-        if (loadingEl) {
-            loadingEl.hidden = true;
-        }
-    } catch (error) {
-        console.error('Error loading trips:', error);
-        if (loadingEl) {
-            loadingEl.hidden = true;
-        }
-        if (errorEl) {
+        } catch (error) {
+            console.error('Error loading trips:', error);
             errorEl.hidden = false;
             errorEl.textContent = 'Unable to load trips right now. Please try again in a moment.';
+            listEl.replaceChildren(templateEl);
+            paginationEl.hidden = true;
+            emptyEl.hidden = true;
+        } finally {
+            isLoading = false;
+            loadingEl.hidden = true;
+            regionSelect.disabled = false;
+            seasonSelect.disabled = false;
         }
-    }
+    };
+
+    const applyFilters = () => {
+        const url = new URL(window.location.href);
+
+        if (regionSelect.value === 'all') {
+            url.searchParams.delete('region');
+        } else {
+            url.searchParams.set('region', regionSelect.value);
+        }
+
+        if (seasonSelect.value === 'all') {
+            url.searchParams.delete('season');
+        } else {
+            url.searchParams.set('season', seasonSelect.value);
+        }
+
+        window.history.replaceState(null, '', url);
+
+        loadTrips(1);
+    };
+
+    regionSelect.addEventListener('change', applyFilters);
+    seasonSelect.addEventListener('change', applyFilters);
+
+    prevButton.addEventListener('click', () => {
+        if (!prevButton.disabled && !isLoading) {
+            loadTrips(currentPage - 1);
+        }
+    });
+
+    nextButton.addEventListener('click', () => {
+        if (!nextButton.disabled && !isLoading) {
+            loadTrips(currentPage + 1);
+        }
+    });
+
+    await loadTrips(1);
+
 };
 
 /*

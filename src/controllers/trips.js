@@ -61,7 +61,31 @@ export async function getAllTrips(req, res) {
             });
         }
 
-        const { trips, totalItems } = await findPaginatedTrips({ page, limit });
+        const regionParam = req.query.region ?? '';
+        const seasonParam = req.query.season ?? '';
+
+        if (typeof regionParam !== 'string' ||
+            typeof seasonParam !== 'string') {
+            return res.status(400).json({
+                error: 'Region and season must be strings.'
+            });
+        }
+
+        const filters = {};
+
+        const region = regionParam.trim();
+        const season = seasonParam.trim();
+
+        if (region && region !== 'all') {
+            filters.region = region;
+        }
+
+        if (season && season !== 'all') {
+            filters.season = season;
+        }
+
+        const { trips, totalItems, availableFilters } =
+            await findPaginatedTrips({ page, limit, filters });
 
         const totalPages = Math.ceil(totalItems / limit);
 
@@ -76,7 +100,7 @@ export async function getAllTrips(req, res) {
 
         const query = {
             search: '',
-            filters: {},
+            filters,
             sortBy: 'name',
             sortOrder: 'asc'
         };
@@ -84,8 +108,10 @@ export async function getAllTrips(req, res) {
         return res.status(200).json({
             trips,
             pagination,
-            query
+            query,
+            availableFilters
         });
+
     } catch (error) {
         console.error('Error fetching trips:', error);
         return res.status(500).json({ error: 'Failed to fetch trips' });

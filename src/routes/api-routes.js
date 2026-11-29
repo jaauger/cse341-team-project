@@ -448,8 +448,8 @@ router.get('/schedules', getAllSchedules);
  * @openapi
  * /trips:
  *   get:
- *     summary: Get paginated trips
- *     description: Returns a paginated list of trips in the Kizuna Rail database.
+ *     summary: Filter and paginate trips
+ *     description: Returns a paginated list of trips with optional region and season filters, pagination metadata, and available filter values.
  *     tags:
  *       - Trips
  *     parameters:
@@ -470,6 +470,20 @@ router.get('/schedules', getAllSchedules);
  *           minimum: 1
  *           maximum: 50
  *           default: 10
+ *       - name: region
+ *         in: query
+ *         required: false
+ *         description: Filter trips by exact region. Omit or use all for any region.
+ *         schema:
+ *           type: string
+ *           example: hokkaido
+ *       - name: season
+ *         in: query
+ *         required: false
+ *         description: Filter trips by exact best season. Omit or use all for any season.
+ *         schema:
+ *           type: string
+ *           example: winter
  *     responses:
  *       '200':
  *         description: Successfully retrieved trip data.
@@ -510,15 +524,36 @@ router.get('/schedules', getAllSchedules);
  *                       example: ''
  *                     filters:
  *                       type: object
- *                       example: {}
+ *                       description: Applied filters. Unused filters are omitted.
+ *                       properties:
+ *                         region:
+ *                           type: string
+ *                           example: kansai
+ *                         season:
+ *                           type: string
+ *                           example: autumn
  *                     sortBy:
  *                       type: string
  *                       example: name
  *                     sortOrder:
  *                       type: string
  *                       example: asc
+ *                 availableFilters:
+ *                   type: object
+ *                   description: Available filter values across the entire trip collection.
+ *                   properties:
+ *                     regions:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                       example: [central, hokkaido, kansai]
+ *                     seasons:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                       example: [autumn, spring, winter]
  *       '400':
- *         description: Invalid pagination parameters.
+ *         description: Invalid pagination or filter parameters.
  *         content:
  *           application/json:
  *             schema:

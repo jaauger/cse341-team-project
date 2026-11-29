@@ -8,18 +8,35 @@ export async function getAllTrips() {
     return trip.find({}).lean();
 }
 
-export async function getPaginatedTrips({ page, limit }) {
+export async function getPaginatedTrips({ page, limit, filters = {} }) {
+    const criteria = {};
+
+    if (filters.region) {
+        criteria.region = filters.region;
+    }
+
+    if (filters.season) {
+        criteria.bestSeason = filters.season;
+    }
     const skip = (page - 1) * limit;
 
-    const trips = await trip.find({})
+    const trips = await trip.find(criteria)
         .sort({ name: 1, _id: 1 })
         .skip(skip)
         .limit(limit)
         .lean();
 
-    const totalItems = await trip.countDocuments({});
+    const totalItems = await trip.countDocuments(criteria);
 
-    return { trips, totalItems };
+    const regions = await trip.distinct('region');
+    const seasons = await trip.distinct('bestSeason');
+
+    const availableFilters = {
+        regions: regions.filter(Boolean).sort(),
+        seasons: seasons.filter(Boolean).sort()
+    };
+
+    return { trips, totalItems, availableFilters };
 }
 
 export const updateTrip = async (id, tripData) => {
