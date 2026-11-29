@@ -2,7 +2,11 @@
 
 <section class="users-hero" id="users-page" data-is-admin="<%= isAdmin ? 'true' : 'false' %>">
     <h1>User Management</h1>
-    <p>View account information and manage user.</p>
+    <p>
+        <%= isAdmin
+            ? 'View account information and manage users.'
+            : 'View your account information.' %>
+    </p>
 </section>
 
 <section class="users-catalog">
@@ -50,8 +54,11 @@
     <div class="users-state" id="users-loading" aria-live="polite">
         Loading users...
     </div>
+
     <div class="users-state users-error" id="users-error" role="alert" hidden></div>
+
     <div class="users-state" id="users-success" aria-live="polite" hidden></div>
+
     <div class="users-state" id="users-empty" aria-live="polite" hidden>
         No users found.
     </div>

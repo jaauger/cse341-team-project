@@ -35,6 +35,7 @@ const getUsers = async (req, res) => {
     const sortByParam = req.query.sortBy ?? 'username';
     const sortOrderParam = req.query.sortOrder ?? 'asc';
 
+    // Validate search and role parameter types.
     if (
         typeof searchParam !== 'string' ||
         typeof roleParam !== 'string'
@@ -62,6 +63,7 @@ const getUsers = async (req, res) => {
         });
     }
 
+    // Validate pagination parameters.
     const isPositiveInteger = (value) =>
         typeof value === 'string' && /^[1-9]\d*$/.test(value);
 
@@ -92,6 +94,7 @@ const getUsers = async (req, res) => {
         });
     }
 
+    // Validate sorting parameters.
     const allowedSortFields = ['username'];
 
     if (!allowedSortFields.includes(sortByParam)) {
@@ -114,19 +117,26 @@ const getUsers = async (req, res) => {
     try {
         const filter = {};
 
+        // Apply keyword search.
         if (search) {
             filter.$text = { $search: search };
         }
 
+        // Resolve the requested role to its database reference.
         if (roleName) {
-            const role = await Role.findOne({ name: roleName }).select('_id');
+            const role = await Role.findOne({
+                name: roleName
+            }).select('_id');
+
             filter.role = role ? role._id : { $in: [] };
         }
 
+        // Restrict non-administrators to their own account.
         if (req.user.role !== 'admin') {
             filter._id = req.user.id;
         }
 
+        // Apply identical filters to results and pagination totals.
         const [users, totalItems] = await Promise.all([
             findPaginatedUsers({ filter, skip, limit, sortDirection }),
             countAllUsers(filter)

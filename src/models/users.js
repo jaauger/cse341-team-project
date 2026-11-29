@@ -1,4 +1,3 @@
-
 import bcrypt from 'bcrypt';
 import User from './schemas/users.js';
 import Role from './schemas/roles.js';
@@ -45,7 +44,7 @@ const updateUserRole = async (id, roleName) => {
     return await User.findByIdAndUpdate(
         id,
         { role: role._id },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).populate('role');
 };
 
