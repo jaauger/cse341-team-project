@@ -11,6 +11,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const previousEl = document.getElementById('users-prev');
     const nextEl = document.getElementById('users-next');
     const pageInfoEl = document.getElementById('users-page-info');
+    const controlsEl = document.getElementById('users-controls');
+    const searchEl = document.getElementById('users-search');
+    const roleEl = document.getElementById('users-role');
     const sortOrderEl = document.getElementById('users-sort-order');
 
     if (!pageEl || !listEl || !templateEl) {
@@ -19,11 +22,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const isAdmin = pageEl.dataset.isAdmin === 'true';
     const itemsPerPage = 10;
+
     let currentPage = 1;
     let activeRequest = null;
     let isMutating = false;
     let lastPagination = null;
-    let lastSortOrder = 'asc';
+
+    const defaultCriteria = {
+        search: '',
+        role: '',
+        sortOrder: 'asc'
+    };
+
+    let activeCriteria = { ...defaultCriteria };
+    let lastCriteria = { ...defaultCriteria };
+
+    const getCriteria = () => ({
+        search: searchEl?.value.trim() || '',
+        role: roleEl?.value || '',
+        sortOrder: sortOrderEl?.value || 'asc'
+    });
+
+    const restoreCriteria = (criteria) => {
+        if (searchEl) {
+            searchEl.value = criteria.search;
+        }
+
+        if (roleEl) {
+            roleEl.value = criteria.role;
+        }
+
+        if (sortOrderEl) {
+            sortOrderEl.value = criteria.sortOrder;
+        }
+    };
 
     const updateControlStates = () => {
         const isBusy = isMutating || activeRequest !== null;
@@ -34,9 +66,10 @@ document.addEventListener('DOMContentLoaded', () => {
         nextEl.disabled =
             isBusy || !lastPagination?.hasNextPage;
 
-        if (sortOrderEl) {
-            sortOrderEl.disabled = isBusy;
-        }
+        controlsEl?.querySelectorAll('input, select, button')
+            .forEach((control) => {
+                control.disabled = isBusy;
+            });
 
         listEl.querySelectorAll(
             '[data-field="role-select"], [data-action="delete"]'
@@ -63,15 +96,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const fragment = document.createDocumentFragment();
 
         summaryEl.hidden = !isAdmin;
+
         users.forEach((user) => {
             const card = templateEl.content.cloneNode(true);
 
             card.querySelector('[data-field="display-name"]').textContent =
                 user.displayName ?? '';
+
             card.querySelector('[data-field="role"]').textContent =
-                user.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : '';
+                user.role
+                    ? user.role.charAt(0).toUpperCase() + user.role.slice(1)
+                    : '';
+
             card.querySelector('[data-field="username"]').textContent =
                 user.username ?? '';
+
             card.querySelector('[data-field="email"]').textContent =
                 user.email ?? '';
 
@@ -87,114 +126,154 @@ document.addEventListener('DOMContentLoaded', () => {
                 cardEl.dataset.userId = user.id;
 
                 roleSelect.addEventListener('change', async () => {
-                if (isMutating || activeRequest) {
-                    roleSelect.value = user.role || 'customer';
-                    return;
-                }
-
-                setMutating(true);
-                errorEl.hidden = true;
-                successEl.hidden = true;
-
-                try {
-                    const updateResponse = await fetch(`/api/users/${user.id}`, {
-                        method: 'PUT',
-                        credentials: 'same-origin',
-                        headers: {
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({
-                            role: roleSelect.value
-                        })
-                    });
-
-                    if (!updateResponse.ok) {
-                        throw new Error(`Failed to update role (${updateResponse.status})`);
+                    if (isMutating || activeRequest) {
+                        roleSelect.value = user.role || 'customer';
+                        return;
                     }
 
-                    const updatedUser = await updateResponse.json();
-                    const updatedRole = updatedUser.role || roleSelect.value;
+                    setMutating(true);
+                    errorEl.hidden = true;
+                    successEl.hidden = true;
 
-                    roleTextEl.textContent =
-                        updatedRole.charAt(0).toUpperCase() + updatedRole.slice(1);
+                    try {
+                        const updateResponse = await fetch(
+                            `/api/users/${user.id}`,
+                            {
+                                method: 'PUT',
+                                credentials: 'same-origin',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    role: roleSelect.value
+                                })
+                            }
+                        );
 
-                    roleSelect.value = updatedRole;
-                    user.role = updatedRole;
+                        if (!updateResponse.ok) {
+                            throw new Error(
+                                `Failed to update role (${updateResponse.status})`
+                            );
+                        }
 
-                    showSuccess(`${updatedUser.displayName}'s role was updated.`);
-                } catch (updateError) {
-                    console.error('Error updating user role:', updateError);
-                    roleSelect.value = user.role || 'customer';
+                        const updatedUser = await updateResponse.json();
+                        const updatedRole = updatedUser.role || roleSelect.value;
 
-                    errorEl.hidden = false;
-                    errorEl.textContent =
-                        'Unable to update the user role. Please try again.';
-                } finally {
-                    setMutating(false);
-                }
-            });
+                        roleTextEl.textContent =
+                            updatedRole.charAt(0).toUpperCase() +
+                            updatedRole.slice(1);
 
-            deleteButton.addEventListener('click', async () => {
-                if (isMutating || activeRequest) {
-                    return;
-                }
+                        roleSelect.value = updatedRole;
+                        user.role = updatedRole;
 
-                const confirmed = window.confirm(
-                    `Delete ${user.displayName || user.username}?`
-                );
+                        showSuccess(
+                            `${updatedUser.displayName}'s role was updated.`
+                        );
 
-                if (!confirmed) {
-                    return;
-                }
+                        // A role change may remove the user from the
+                        // currently filtered results.
+                        if (
+                            activeCriteria.role &&
+                            updatedRole !== activeCriteria.role
+                        ) {
+                            cardEl.remove();
 
-                setMutating(true);
-                errorEl.hidden = true;
-                successEl.hidden = true;
+                            const refreshed = await loadUsers(currentPage);
 
-                try {
-                    const deleteResponse = await fetch(`/api/users/${user.id}`, {
-                        method: 'DELETE',
-                        credentials: 'same-origin'
-                    });
+                            if (!refreshed) {
+                                summaryEl.textContent =
+                                    'Role updated. Refresh the page for updated totals.';
 
-                    if (!deleteResponse.ok) {
-                        throw new Error(`Failed to delete user (${deleteResponse.status})`);
-                    }
+                                lastPagination = null;
+                                paginationEl.hidden = true;
+                                emptyEl.hidden = true;
 
-                    cardEl.remove();
+                                errorEl.hidden = false;
+                                errorEl.textContent =
+                                    'The role was updated successfully, but the user list could not be refreshed.';
 
-                    showSuccess(
-                        `${user.displayName || user.username} was deleted.`
-                    );
+                                updateControlStates();
+                            }
+                        }
+                    } catch (updateError) {
+                        console.error('Error updating user role:', updateError);
 
-                    const refreshed = await loadUsers(currentPage);
-
-                    if (!refreshed) {
-                        summaryEl.textContent =
-                            'User deleted. Refresh the page for updated totals.';
-
-                        lastPagination = null;
-                        paginationEl.hidden = true;
-                        emptyEl.hidden = true;
+                        roleSelect.value = user.role || 'customer';
 
                         errorEl.hidden = false;
                         errorEl.textContent =
-                            'The user was deleted successfully, but the user list could not be refreshed.';
-
-                        updateControlStates();
+                            'Unable to update the user role. Please try again.';
+                    } finally {
+                        setMutating(false);
                     }
-                } catch (deleteError) {
-                    console.error('Error deleting user:', deleteError);
+                });
 
-                    errorEl.hidden = false;
-                    errorEl.textContent =
-                        'Unable to delete the user. Please try again.';
-                } finally {
-                    setMutating(false);
-                }
-            });
+                deleteButton.addEventListener('click', async () => {
+                    if (isMutating || activeRequest) {
+                        return;
+                    }
 
-        }
+                    const confirmed = window.confirm(
+                        `Delete ${user.displayName || user.username}?`
+                    );
+
+                    if (!confirmed) {
+                        return;
+                    }
+
+                    setMutating(true);
+                    errorEl.hidden = true;
+                    successEl.hidden = true;
+
+                    try {
+                        const deleteResponse = await fetch(
+                            `/api/users/${user.id}`,
+                            {
+                                method: 'DELETE',
+                                credentials: 'same-origin'
+                            }
+                        );
+
+                        if (!deleteResponse.ok) {
+                            throw new Error(
+                                `Failed to delete user (${deleteResponse.status})`
+                            );
+                        }
+
+                        cardEl.remove();
+
+                        showSuccess(
+                            `${user.displayName || user.username} was deleted.`
+                        );
+
+                        const refreshed = await loadUsers(currentPage);
+
+                        if (!refreshed) {
+                            summaryEl.textContent =
+                                'User deleted. Refresh the page for updated totals.';
+
+                            lastPagination = null;
+                            paginationEl.hidden = true;
+                            emptyEl.hidden = true;
+
+                            errorEl.hidden = false;
+                            errorEl.textContent =
+                                'The user was deleted successfully, but the user list could not be refreshed.';
+
+                            updateControlStates();
+                        }
+                    } catch (deleteError) {
+                        console.error('Error deleting user:', deleteError);
+
+                        errorEl.hidden = false;
+                        errorEl.textContent =
+                            'Unable to delete the user. Please try again.';
+                    } finally {
+                        setMutating(false);
+                    }
+                });
+            }
+
             fragment.appendChild(card);
         });
 
@@ -202,38 +281,46 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const updatePagination = (pagination, userCount) => {
-
         currentPage = pagination.currentPage;
         lastPagination = pagination;
 
         const firstItem = userCount === 0
             ? 0
             : (currentPage - 1) * pagination.itemsPerPage + 1;
+
         const lastItem = userCount === 0
             ? 0
             : firstItem + userCount - 1;
 
         summaryEl.textContent =
             `Showing ${firstItem}\u2013${lastItem} of ${pagination.totalItems} users`;
+
         pageInfoEl.textContent =
             `Page ${currentPage} of ${Math.max(1, pagination.totalPages)}`;
 
-        updateControlStates();
         paginationEl.hidden = pagination.totalPages <= 1;
         emptyEl.hidden = userCount > 0;
+
+        updateControlStates();
     };
 
     const buildQuery = (page) => {
-        const sortOrder = isAdmin && sortOrderEl
-            ? sortOrderEl.value
-            : 'asc';
-
-        return new URLSearchParams({
+        const params = new URLSearchParams({
             page: String(page),
             limit: String(itemsPerPage),
             sortBy: 'username',
-            sortOrder
-        }).toString();
+            sortOrder: activeCriteria.sortOrder
+        });
+
+        if (activeCriteria.search) {
+            params.set('search', activeCriteria.search);
+        }
+
+        if (activeCriteria.role) {
+            params.set('role', activeCriteria.role);
+        }
+
+        return params.toString();
     };
 
     const loadUsers = async (page = 1) => {
@@ -259,7 +346,9 @@ document.addEventListener('DOMContentLoaded', () => {
             );
 
             if (!response.ok) {
-                throw new Error(`Failed to load users (${response.status})`);
+                throw new Error(
+                    `Failed to load users (${response.status})`
+                );
             }
 
             const payload = await response.json();
@@ -273,7 +362,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 !Number.isSafeInteger(pagination.currentPage) ||
                 !Number.isSafeInteger(pagination.itemsPerPage)
             ) {
-                throw new Error('Users data was not a valid paginated response');
+                throw new Error(
+                    'Users data was not a valid paginated response'
+                );
             }
 
             if (activeRequest !== controller) {
@@ -289,9 +380,9 @@ document.addEventListener('DOMContentLoaded', () => {
             renderUsers(payload.users);
             updatePagination(pagination, payload.users.length);
 
-            lastSortOrder = sortOrderEl ? sortOrderEl.value : 'asc';
-            return true;
+            lastCriteria = { ...activeCriteria };
 
+            return true;
         } catch (error) {
             if (
                 error.name === 'AbortError' ||
@@ -302,16 +393,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
             console.error('Error loading users:', error);
 
-            if (sortOrderEl) {
-                sortOrderEl.value = lastSortOrder;
-            }
+            // Restore the criteria associated with the last
+            // successfully loaded results.
+            activeCriteria = { ...lastCriteria };
+            restoreCriteria(lastCriteria);
 
             errorEl.hidden = false;
             errorEl.textContent = lastPagination
                 ? 'Unable to refresh users. Previously loaded results are displayed.'
                 : 'Unable to load users right now. Please try again in a moment.';
-            return false;
 
+            return false;
         } finally {
             if (activeRequest === controller) {
                 loadingEl.hidden = true;
@@ -321,6 +413,33 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     };
+
+    const applyCriteria = () => {
+        if (isMutating || activeRequest) {
+            return;
+        }
+
+        activeCriteria = getCriteria();
+        loadUsers(1);
+    };
+
+    if (controlsEl) {
+        controlsEl.addEventListener('submit', (event) => {
+            event.preventDefault();
+            applyCriteria();
+        });
+
+        controlsEl.addEventListener('reset', (event) => {
+            event.preventDefault();
+
+            if (isMutating || activeRequest) {
+                return;
+            }
+
+            restoreCriteria(defaultCriteria);
+            applyCriteria();
+        });
+    }
 
     previousEl.addEventListener('click', () => {
         if (isMutating || activeRequest) {
@@ -342,15 +461,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    if (sortOrderEl) {
-        sortOrderEl.addEventListener('change', () => {
-            if (isMutating || activeRequest) {
-                return;
-            }
-
-            loadUsers(1);
+    [roleEl, sortOrderEl].filter(Boolean).forEach((control) => {
+        control.addEventListener('change', () => {
+            applyCriteria();
         });
-    }
+    });
 
     loadUsers();
 });

@@ -232,9 +232,14 @@ describe('GET /api/users - Pagination', () => {
         });
 
         expect(response.body.query).toEqual({
+            search: '',
+            filters: {
+                role: null
+            },
             sortBy: 'username',
             sortOrder: 'asc'
         });
+
     });
 
     test('returns the remaining users on the second page', async () => {
@@ -400,7 +405,7 @@ describe('GET /api/users - Pagination', () => {
 });
 
 describe('GET /api/users - Sorting', () => {
-    test('sorts usernames in ascending order by default', async () => {
+        test('sorts usernames in ascending order by default', async () => {
         const { agent } = await loginAs('admin');
 
         await seedUser({ username: 'zulu' });
@@ -415,6 +420,10 @@ describe('GET /api/users - Sorting', () => {
             .toEqual(['admin', 'bravo', 'charlie', 'zulu']);
 
         expect(response.body.query).toEqual({
+            search: '',
+            filters: {
+                role: null
+            },
             sortBy: 'username',
             sortOrder: 'asc'
         });
@@ -451,6 +460,10 @@ describe('GET /api/users - Sorting', () => {
             .toEqual(['zulu', 'charlie', 'bravo', 'admin']);
 
         expect(response.body.query).toEqual({
+            search: '',
+            filters: {
+                role: null
+            },
             sortBy: 'username',
             sortOrder: 'desc'
         });
@@ -695,6 +708,10 @@ describe('GET /api/users - Empty and out-of-range results', () => {
         expect(response.body.users).toEqual([]);
 
         expect(response.body.query).toEqual({
+            search: '',
+            filters: {
+                role: null
+            },
             sortBy: 'username',
             sortOrder: 'desc'
         });
@@ -988,5 +1005,862 @@ describe('User management - Administrator mutations', () => {
 
         expect(secondResponse.status).toBe(404);
         expect(secondResponse.body.message).toBe('User not found.');
+    });
+});
+
+describe('GET /api/users - Search and filtering', () => {
+    test('finds users by display name', async () => {
+        const { agent } = await loginAs('admin');
+
+        const matchingUser = await seedUser({
+            username: 'user-one',
+            displayName: 'Alexander Morgan'
+        });
+
+        await seedUser({
+            username: 'user-two',
+            displayName: 'Benjamin Wilson'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Alexander');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+
+        expect(response.body.users[0].id)
+            .toBe(matchingUser._id.toString());
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 1,
+            totalPages: 1,
+            currentPage: 1,
+            itemsPerPage: 10,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+
+        expect(response.body.query).toEqual({
+            search: 'Alexander',
+            filters: {
+                role: null
+            },
+            sortBy: 'username',
+            sortOrder: 'asc'
+        });
+    });
+        test('finds users by username', async () => {
+        const { agent } = await loginAs('admin');
+
+        const matchingUser = await seedUser({
+            username: 'railoperator',
+            displayName: 'James Wilson',
+            email: 'james@example.com'
+        });
+
+        await seedUser({
+            username: 'anotheruser'
+        });
+
+        const response = await agent
+            .get('/api/users?search=railoperator');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+        expect(response.body.users[0].id)
+            .toBe(matchingUser._id.toString());
+        expect(response.body.pagination.totalItems).toBe(1);
+    });
+
+    test('finds users by email', async () => {
+        const { agent } = await loginAs('admin');
+
+        const matchingUser = await seedUser({
+            username: 'user-one',
+            displayName: 'James Wilson',
+            email: 'railoperator@example.com'
+        });
+
+        await seedUser({
+            username: 'user-two'
+        });
+
+        const response = await agent
+            .get('/api/users?search=railoperator');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+        expect(response.body.users[0].id)
+            .toBe(matchingUser._id.toString());
+        expect(response.body.pagination.totalItems).toBe(1);
+    });
+
+    test('returns multiple users matching a search term', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({
+            username: 'bravo',
+            displayName: 'James Morgan'
+        });
+
+        await seedUser({
+            username: 'charlie',
+            displayName: 'Sarah Morgan'
+        });
+
+        await seedUser({
+            username: 'delta',
+            displayName: 'Benjamin Wilson'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Morgan');
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.users.map(user => user.username))
+            .toEqual(['bravo', 'charlie']);
+
+        expect(response.body.pagination.totalItems).toBe(2);
+    });
+
+    test('returns empty results when no users match the search', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({ username: 'customer-one' });
+
+        const response = await agent
+            .get('/api/users?search=nonexistentkeyword');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toEqual([]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 0,
+            totalPages: 0,
+            currentPage: 1,
+            itemsPerPage: 10,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+
+        expect(response.body.query.search)
+            .toBe('nonexistentkeyword');
+    });
+
+    test('matches search terms case-insensitively', async () => {
+        const { agent } = await loginAs('admin');
+
+        const matchingUser = await seedUser({
+            username: 'user-one',
+            displayName: 'Alexander Morgan'
+        });
+
+        const response = await agent
+            .get('/api/users?search=ALEXANDER');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+        expect(response.body.users[0].id)
+            .toBe(matchingUser._id.toString());
+    });
+
+    test('trims whitespace around search terms', async () => {
+        const { agent } = await loginAs('admin');
+
+        const matchingUser = await seedUser({
+            username: 'user-one',
+            displayName: 'Alexander Morgan'
+        });
+
+        const response = await agent
+            .get('/api/users')
+            .query({ search: '  Alexander  ' });
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+        expect(response.body.users[0].id)
+            .toBe(matchingUser._id.toString());
+
+        expect(response.body.query.search)
+            .toBe('Alexander');
+    });
+
+    test('treats an empty search as no search filter', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({ username: 'customer-one' });
+        await seedUser({ username: 'customer-two' });
+
+        const response = await agent
+            .get('/api/users?search=');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(3);
+        expect(response.body.pagination.totalItems).toBe(3);
+        expect(response.body.query.search).toBe('');
+    });
+
+    test('treats a whitespace-only search as no search filter', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({ username: 'customer-one' });
+        await seedUser({ username: 'customer-two' });
+
+        const response = await agent
+            .get('/api/users')
+            .query({ search: '   ' });
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(3);
+        expect(response.body.pagination.totalItems).toBe(3);
+        expect(response.body.query.search).toBe('');
+    });
+
+        test('accepts a search term of exactly 50 characters', async () => {
+        const { agent } = await loginAs('admin');
+        const search = 'a'.repeat(50);
+
+        const response = await agent
+            .get('/api/users')
+            .query({ search });
+
+        expect(response.status).toBe(200);
+        expect(response.body.query.search).toBe(search);
+        expect(response.body.users).toEqual([]);
+        expect(response.body.pagination.totalItems).toBe(0);
+    });
+
+    test('rejects a search term longer than 50 characters', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users')
+            .query({ search: 'a'.repeat(51) });
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+        expect(response.body).not.toHaveProperty('users');
+    });
+
+    test('rejects repeated search parameters', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users?search=Alexander&search=Morgan');
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+        expect(response.body).not.toHaveProperty('users');
+    });
+
+    test('rejects repeated identical search parameters', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users?search=Alexander&search=Alexander');
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+        expect(response.body).not.toHaveProperty('users');
+    });
+
+    test('rejects an unsupported role filter', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users?role=superadmin');
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+        expect(response.body.allowedRoles)
+            .toEqual(['customer', 'admin']);
+
+        expect(response.body).not.toHaveProperty('users');
+    });
+
+    test('rejects repeated role parameters', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users?role=customer&role=admin');
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+        expect(response.body).not.toHaveProperty('users');
+    });
+
+    test('rejects repeated identical role parameters', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users?role=customer&role=customer');
+
+        expect(response.status).toBe(400);
+        expect(response.body.error).toEqual(expect.any(String));
+        expect(response.body).not.toHaveProperty('users');
+    });
+
+    test('treats an empty role as no role filter', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({ username: 'customer-one' });
+        await seedUser({ username: 'customer-two' });
+
+        const response = await agent
+            .get('/api/users?role=');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(3);
+        expect(response.body.pagination.totalItems).toBe(3);
+        expect(response.body.query.filters.role).toBeNull();
+    });
+
+        test('filters users by customer role', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({ username: 'customer-one' });
+        await seedUser({ username: 'customer-two' });
+
+        await seedUser({
+            username: 'another-admin',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?role=customer');
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.users.map(user => user.username))
+            .toEqual(['customer-one', 'customer-two']);
+
+        expect(response.body.users.every(
+            user => user.role === 'customer'
+        )).toBe(true);
+
+        expect(response.body.pagination.totalItems).toBe(2);
+        expect(response.body.pagination.totalPages).toBe(1);
+        expect(response.body.query.filters.role).toBe('customer');
+    });
+
+    test('filters users by administrator role', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({ username: 'customer-one' });
+
+        await seedUser({
+            username: 'another-admin',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?role=admin');
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.users.map(user => user.username))
+            .toEqual(['admin', 'another-admin']);
+
+        expect(response.body.users.every(
+            user => user.role === 'admin'
+        )).toBe(true);
+
+        expect(response.body.pagination.totalItems).toBe(2);
+        expect(response.body.query.filters.role).toBe('admin');
+    });
+
+    test('returns empty results when no users match the role filter', async () => {
+        const { agent } = await loginAs('admin');
+
+        const response = await agent
+            .get('/api/users?role=customer');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toEqual([]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 0,
+            totalPages: 0,
+            currentPage: 1,
+            itemsPerPage: 10,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+
+        expect(response.body.query.filters.role).toBe('customer');
+    });
+
+    test('combines keyword search with role filtering', async () => {
+        const { agent } = await loginAs('admin');
+
+        const matchingUser = await seedUser({
+            username: 'customer-one',
+            displayName: 'Alexander Morgan'
+        });
+
+        await seedUser({
+            username: 'customer-two',
+            displayName: 'Benjamin Wilson'
+        });
+
+        await seedUser({
+            username: 'another-admin',
+            displayName: 'Sarah Morgan',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Morgan&role=customer');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+
+        expect(response.body.users[0].id)
+            .toBe(matchingUser._id.toString());
+
+        expect(response.body.users[0].role).toBe('customer');
+        expect(response.body.pagination.totalItems).toBe(1);
+
+        expect(response.body.query).toEqual({
+            search: 'Morgan',
+            filters: {
+                role: 'customer'
+            },
+            sortBy: 'username',
+            sortOrder: 'asc'
+        });
+    });
+
+    test('returns empty results when combined filters have no matches', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({
+            username: 'customer-one',
+            displayName: 'Benjamin Wilson'
+        });
+
+        await seedUser({
+            username: 'another-admin',
+            displayName: 'Alexander Morgan',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Morgan&role=customer');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toEqual([]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 0,
+            totalPages: 0,
+            currentPage: 1,
+            itemsPerPage: 10,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+
+        expect(response.body.query.search).toBe('Morgan');
+        expect(response.body.query.filters.role).toBe('customer');
+    });
+
+        test('calculates pagination totals using filtered results', async () => {
+        const { agent } = await loginAs('admin');
+
+        for (let index = 1; index <= 12; index++) {
+            await seedUser({
+                username: `customer-${String(index).padStart(2, '0')}`
+            });
+        }
+
+        await seedUser({
+            username: 'another-admin',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?role=customer&limit=5');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(5);
+
+        expect(response.body.users.map(user => user.username))
+            .toEqual([
+                'customer-01',
+                'customer-02',
+                'customer-03',
+                'customer-04',
+                'customer-05'
+            ]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 12,
+            totalPages: 3,
+            currentPage: 1,
+            itemsPerPage: 5,
+            hasNextPage: true,
+            hasPreviousPage: false
+        });
+    });
+
+    test('does not duplicate filtered users across consecutive pages', async () => {
+        const { agent } = await loginAs('admin');
+
+        for (let index = 1; index <= 7; index++) {
+            await seedUser({
+                username: `customer-${String(index).padStart(2, '0')}`,
+                displayName: `Morgan User ${index}`
+            });
+        }
+
+        await seedUser({
+            username: 'unrelated-customer',
+            displayName: 'Benjamin Wilson'
+        });
+
+        await seedUser({
+            username: 'another-admin',
+            displayName: 'Alexander Morgan',
+            roleName: 'admin'
+        });
+
+        const firstPage = await agent
+            .get('/api/users?search=Morgan&role=customer&page=1&limit=4');
+
+        const secondPage = await agent
+            .get('/api/users?search=Morgan&role=customer&page=2&limit=4');
+
+        expect(firstPage.status).toBe(200);
+        expect(secondPage.status).toBe(200);
+
+        expect(firstPage.body.users).toHaveLength(4);
+        expect(secondPage.body.users).toHaveLength(3);
+
+        const allIds = [
+            ...firstPage.body.users.map(user => user.id),
+            ...secondPage.body.users.map(user => user.id)
+        ];
+
+        expect(allIds).toHaveLength(7);
+        expect(new Set(allIds).size).toBe(7);
+
+        expect(firstPage.body.pagination.totalItems).toBe(7);
+        expect(secondPage.body.pagination.totalItems).toBe(7);
+        expect(secondPage.body.pagination.hasNextPage).toBe(false);
+        expect(secondPage.body.pagination.hasPreviousPage).toBe(true);
+    });
+
+    test('returns an empty page when filtered pagination is out of range', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({
+            username: 'customer-one',
+            displayName: 'Alexander Morgan'
+        });
+
+        await seedUser({
+            username: 'customer-two',
+            displayName: 'Sarah Morgan'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Morgan&role=customer&page=3&limit=1');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toEqual([]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 2,
+            totalPages: 2,
+            currentPage: 3,
+            itemsPerPage: 1,
+            hasNextPage: false,
+            hasPreviousPage: true
+        });
+
+        expect(response.body.query.search).toBe('Morgan');
+        expect(response.body.query.filters.role).toBe('customer');
+    });
+
+    test('sorts filtered results in case-insensitive ascending order', async () => {
+        const { agent } = await loginAs('admin');
+
+        await seedUser({
+            username: 'Zulu',
+            displayName: 'James Morgan'
+        });
+
+        await seedUser({
+            username: 'charlie',
+            displayName: 'Sarah Morgan'
+        });
+
+        await seedUser({
+            username: 'Bravo',
+            displayName: 'Alexander Morgan'
+        });
+
+        await seedUser({
+            username: 'alpha',
+            displayName: 'Benjamin Wilson'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Morgan&role=customer&sortOrder=asc');
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.users.map(user => user.username))
+            .toEqual(['Bravo', 'charlie', 'Zulu']);
+
+        expect(response.body.pagination.totalItems).toBe(3);
+        expect(response.body.query.sortOrder).toBe('asc');
+    });
+
+    test('applies descending sorting to filtered results before pagination', async () => {
+        const { agent } = await loginAs('admin');
+
+        for (const username of ['Bravo', 'charlie', 'delta', 'Zulu']) {
+            await seedUser({
+                username,
+                displayName: 'Morgan User'
+            });
+        }
+
+        await seedUser({
+            username: 'echo',
+            displayName: 'Benjamin Wilson'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Morgan&role=customer&sortOrder=desc&page=2&limit=2');
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.users.map(user => user.username))
+            .toEqual(['charlie', 'Bravo']);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 4,
+            totalPages: 2,
+            currentPage: 2,
+            itemsPerPage: 2,
+            hasNextPage: false,
+            hasPreviousPage: true
+        });
+
+        expect(response.body.query.sortOrder).toBe('desc');
+    });
+
+        test('allows customers to search for their own account', async () => {
+        const { agent, user } = await loginAs('customer', 'railcustomer');
+
+        await seedUser({
+            username: 'another-customer',
+            displayName: 'Railcustomer Morgan'
+        });
+
+        const response = await agent
+            .get('/api/users?search=railcustomer');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+
+        expect(response.body.users[0].id)
+            .toBe(user._id.toString());
+
+        expect(response.body.pagination.totalItems).toBe(1);
+    });
+
+    test('prevents customers from searching for another user account', async () => {
+        const { agent } = await loginAs('customer');
+
+        await seedUser({
+            username: 'another-customer',
+            displayName: 'Alexander Morgan'
+        });
+
+        const response = await agent
+            .get('/api/users?search=Alexander');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toEqual([]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 0,
+            totalPages: 0,
+            currentPage: 1,
+            itemsPerPage: 10,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+    });
+
+    test('prevents customers from retrieving administrator accounts using role filters', async () => {
+        const { agent } = await loginAs('customer');
+
+        await seedUser({
+            username: 'another-admin',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?role=admin');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toEqual([]);
+        expect(response.body.pagination.totalItems).toBe(0);
+        expect(response.body.pagination.totalPages).toBe(0);
+        expect(response.body.query.filters.role).toBe('admin');
+    });
+
+    test('restricts combined search and role filters to the authenticated customer', async () => {
+        const { agent, user } = await loginAs('customer', 'railcustomer');
+
+        await seedUser({
+            username: 'another-customer',
+            displayName: 'Railcustomer Morgan'
+        });
+
+        await seedUser({
+            username: 'another-admin',
+            displayName: 'Railcustomer Wilson',
+            roleName: 'admin'
+        });
+
+        const response = await agent
+            .get('/api/users?search=railcustomer&role=customer&limit=50');
+
+        expect(response.status).toBe(200);
+        expect(response.body.users).toHaveLength(1);
+
+        expect(response.body.users[0].id)
+            .toBe(user._id.toString());
+
+        expect(response.body.pagination.totalItems).toBe(1);
+        expect(response.body.pagination.totalPages).toBe(1);
+
+        expect(response.body.query).toEqual({
+            search: 'railcustomer',
+            filters: {
+                role: 'customer'
+            },
+            sortBy: 'username',
+            sortOrder: 'asc'
+        });
+    });
+
+        test('updates filtered results after a user role changes', async () => {
+        const { agent } = await loginAs('admin');
+
+        const promotedUser = await seedUser({
+            username: 'customer-one',
+            displayName: 'Alexander Morgan'
+        });
+
+        const remainingUser = await seedUser({
+            username: 'customer-two',
+            displayName: 'Sarah Morgan'
+        });
+
+        const beforeResponse = await agent
+            .get('/api/users?search=Morgan&role=customer');
+
+        expect(beforeResponse.status).toBe(200);
+        expect(beforeResponse.body.users).toHaveLength(2);
+        expect(beforeResponse.body.pagination.totalItems).toBe(2);
+
+        const updateResponse = await agent
+            .put(`/api/users/${promotedUser._id}`)
+            .send({ role: 'admin' });
+
+        expect(updateResponse.status).toBe(200);
+        expect(updateResponse.body.role).toBe('admin');
+
+        const customerResponse = await agent
+            .get('/api/users?search=Morgan&role=customer');
+
+        expect(customerResponse.status).toBe(200);
+        expect(customerResponse.body.users).toHaveLength(1);
+        expect(customerResponse.body.pagination.totalItems).toBe(1);
+
+        expect(customerResponse.body.users[0].id)
+            .toBe(remainingUser._id.toString());
+
+        const adminResponse = await agent
+            .get('/api/users?search=Morgan&role=admin');
+
+        expect(adminResponse.status).toBe(200);
+        expect(adminResponse.body.users).toHaveLength(1);
+        expect(adminResponse.body.pagination.totalItems).toBe(1);
+
+        expect(adminResponse.body.users[0].id)
+            .toBe(promotedUser._id.toString());
+    });
+
+    test('updates filtered pagination totals after deleting a user', async () => {
+        const { agent } = await loginAs('admin');
+
+        for (let index = 1; index <= 6; index++) {
+            await seedUser({
+                username: `customer-${String(index).padStart(2, '0')}`,
+                displayName: `Morgan User ${index}`
+            });
+        }
+
+        await seedUser({
+            username: 'unrelated-customer',
+            displayName: 'Benjamin Wilson'
+        });
+
+        const beforeResponse = await agent
+            .get('/api/users?search=Morgan&role=customer&page=2&limit=5');
+
+        expect(beforeResponse.status).toBe(200);
+        expect(beforeResponse.body.users).toHaveLength(1);
+
+        expect(beforeResponse.body.pagination).toEqual({
+            totalItems: 6,
+            totalPages: 2,
+            currentPage: 2,
+            itemsPerPage: 5,
+            hasNextPage: false,
+            hasPreviousPage: true
+        });
+
+        const userId = beforeResponse.body.users[0].id;
+
+        const deleteResponse = await agent
+            .delete(`/api/users/${userId}`);
+
+        expect(deleteResponse.status).toBe(204);
+
+        const afterResponse = await agent
+            .get('/api/users?search=Morgan&role=customer&page=1&limit=5');
+
+        expect(afterResponse.status).toBe(200);
+        expect(afterResponse.body.users).toHaveLength(5);
+
+        expect(afterResponse.body.pagination).toEqual({
+            totalItems: 5,
+            totalPages: 1,
+            currentPage: 1,
+            itemsPerPage: 5,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+
+        expect(afterResponse.body.users.some(
+            user => user.id === userId
+        )).toBe(false);
+
+        const previousPageResponse = await agent
+            .get('/api/users?search=Morgan&role=customer&page=2&limit=5');
+
+        expect(previousPageResponse.status).toBe(200);
+        expect(previousPageResponse.body.users).toEqual([]);
+        expect(previousPageResponse.body.pagination.totalItems).toBe(5);
+        expect(previousPageResponse.body.pagination.totalPages).toBe(1);
     });
 });

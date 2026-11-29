@@ -1122,7 +1122,7 @@
     "/users": {
       "get": {
         "summary": "Get a paginated user list",
-        "description": "Returns a paginated user list sorted by username. Administrators receive all users. Other authenticated users receive only their own account. Valid requests with no users on the requested page return an empty users array and pagination metadata.\n",
+        "description": "Returns a paginated user list sorted by username. Administrators can filter users by role and search display names, usernames, and email addresses. Other authenticated users receive only their own account, with the same filters applied. Valid requests with no matching users return an empty users array and pagination metadata.\n",
         "tags": [
           "Users"
         ],
@@ -1132,6 +1132,29 @@
           }
         ],
         "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            },
+            "description": "Keyword search across display names, usernames, and email addresses. Values longer than 50 characters are rejected.\n"
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "admin"
+              ]
+            },
+            "description": "Filter users by role."
+          },
           {
             "in": "query",
             "name": "page",
@@ -1245,6 +1268,22 @@
                     "query": {
                       "type": "object",
                       "properties": {
+                        "search": {
+                          "type": "string"
+                        },
+                        "filters": {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "nullable": true,
+                              "enum": [
+                                "customer",
+                                "admin"
+                              ]
+                            }
+                          }
+                        },
                         "sortBy": {
                           "type": "string",
                           "enum": [
@@ -1273,6 +1312,10 @@
                     "hasPreviousPage": false
                   },
                   "query": {
+                    "search": "",
+                    "filters": {
+                      "role": null
+                    },
                     "sortBy": "username",
                     "sortOrder": "asc"
                   }
@@ -1298,6 +1341,16 @@
                           "username"
                         ]
                       }
+                    },
+                    "allowedRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "customer",
+                          "admin"
+                        ]
+                      }
                     }
                   }
                 },
@@ -1321,6 +1374,28 @@
                     "summary": "Unsupported sort direction",
                     "value": {
                       "error": "Sort order must be asc or desc."
+                    }
+                  },
+                  "invalidSearch": {
+                    "summary": "Search text exceeds the maximum length",
+                    "value": {
+                      "error": "Search must not exceed 50 characters."
+                    }
+                  },
+                  "invalidRole": {
+                    "summary": "Unsupported role",
+                    "value": {
+                      "error": "Invalid role.",
+                      "allowedRoles": [
+                        "customer",
+                        "admin"
+                      ]
+                    }
+                  },
+                  "invalidSearchType": {
+                    "summary": "Search or role is not a string",
+                    "value": {
+                      "error": "Search and role parameters must be strings."
                     }
                   }
                 }

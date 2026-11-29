@@ -1,5 +1,6 @@
 import app from './app.js';
 import { connectToDb, connectToMongoose } from './src/db/connect.js';
+import User from './src/models/schemas/users.js';
 
 const NODE_ENV = process.env.NODE_ENV?.toLowerCase() || 'production';
 const PORT = process.env.PORT || 3000;
@@ -9,6 +10,7 @@ await connectToDb();
 
 // Initialize Mongoose for the new Week 03 models.
 await connectToMongoose();
+await User.createIndexes();
 
 // Start the live-reload WebSocket server in development mode.
 if (NODE_ENV.includes('dev')) {
