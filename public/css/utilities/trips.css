@@ -309,3 +309,59 @@
 .routes-grid .route-card .highlights[hidden] {
     display: none;
 }
+
+/* Trip pagination controls */
+#trips-pagination {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-md);
+    margin-top: var(--space-lg);
+}
+
+#trips-pagination[hidden] {
+    display: none;
+}
+
+#trips-pagination-summary {
+    flex-basis: 100%;
+    text-align: center;
+    margin: 0;
+    color: var(--clr-text-secondary);
+    font-size: var(--font-size-sm);
+}
+
+#trips-prev,
+#trips-next {
+    padding: var(--space-sm) var(--space-lg);
+    background-color: var(--clr-primary);
+    color: var(--clr-text-alt-primary);
+    border: 1px solid var(--clr-primary);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+
+#trips-prev:hover:not(:disabled),
+#trips-next:hover:not(:disabled) {
+    background-color: var(--clr-accent);
+    box-shadow: var(--shadow-md);
+}
+
+#trips-prev:focus-visible,
+#trips-next:focus-visible {
+    outline: 2px solid var(--clr-primary);
+    outline-offset: 3px;
+}
+
+#trips-prev:disabled,
+#trips-next:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#trips-page-info {
+    color: var(--clr-text-primary);
+    font-weight: 600;
+    text-align: center;
+}

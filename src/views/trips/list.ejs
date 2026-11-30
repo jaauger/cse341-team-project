@@ -64,4 +64,16 @@
     </template>
 </div>
 
+<nav id="trips-pagination" aria-label="Trip pagination" hidden>
+    <p id="trips-pagination-summary" aria-live="polite"></p>
+    <button type="button" id="trips-prev" disabled>
+        Previous
+    </button>
+    <span id="trips-page-info" aria-live="polite"></span>
+    <button type="button" id="trips-next" disabled>
+        Next
+    </button>
+
+</nav>
+
 <%- include('../partials/footer') %>
