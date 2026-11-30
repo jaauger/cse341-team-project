@@ -6,6 +6,13 @@
     <div id="trip-list" class="trip-admin-list">
         <p>Loading trips...</p>
     </div>
+
+    <!-- PR 1: Pagination controls to step through results 10 at a time -->
+    <nav id="trip-pagination" class="pagination-controls" aria-label="Trip list pagination">
+        <button type="button" id="prev-page-btn" disabled>Previous</button>
+        <span id="trip-page-info">Page 1</span>
+        <button type="button" id="next-page-btn" disabled>Next</button>
+    </nav>
 </section>
 
 <template id="trip-card-template">
