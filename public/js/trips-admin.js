@@ -73,7 +73,7 @@ const fetchTripsPage = async ({ page, limit }) => {
 const updatePaginationUI = (pagination) => {
     if (!pagination || !pageInfoEl || !prevPageBtn || !nextPageBtn) return;
 
-    const { page, totalItems, totalPages, hasPreviousPage, hasNextPage } = pagination;
+    const { currentPage: page, totalItems, totalPages, hasPreviousPage, hasNextPage } = pagination;
     state.page = page;
 
     pageInfoEl.textContent = totalPages === 0
