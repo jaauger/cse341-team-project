@@ -19,8 +19,9 @@ async function seedTrips() {
         startStation: 'unazuki',
         endStation: 'keyakidaira',
         duration: '2 hours',
-        distance: 20,
-        description: 'Automated test trip',
+        distance: (12 - index) * 10,
+        description: index === 10 ? 'Scenic bridges (express)' :
+            index === 8 ? 'Scenic bridges' : 'Automated test trip',
         highlights: [],
         operatingMonths: [1, 2, 3]
     }));
@@ -70,7 +71,12 @@ describe('GET /api/trips', () => {
         'page=1&page=2',
         'region=kansai&region=central',
         'limit=1&limit=2',
-        'season=spring&season=winter'
+        'season=spring&season=winter',
+        'search=steam&search=train',
+        `search=${'a'.repeat(51)}`,
+        'sortBy=password',
+        'sortOrder=random',
+        'sortBy=name&sortBy=distance'
     ])('rejects invalid parameter: %s', async (query) => {
         const response = await request(app)
             .get(`/api/trips?${query}`);
@@ -173,5 +179,79 @@ describe('GET /api/trips', () => {
         expect(response.body.pagination.hasNextPage).toBe(false);
     });
 
+    test.each([
+        ['TRIP 11', ['TEST-11']],
+        ['bridges', ['TEST-09', 'TEST-11']],
+        ['(express)', ['TEST-11']],
+        ['.*', []]
+    ])('supports literal keyword searching: %s', async (search, expectedIds) => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ search });
 
+        expect(response.status).toBe(200);
+        expect(response.body.trips.map(trip => trip.id)).toEqual(expectedIds);
+        expect(response.body.pagination.totalItems).toBe(expectedIds.length);
+    });
+
+    test.each([
+        ['distance', 'asc', [10, 20, 30]],
+        ['distance', 'desc', [120, 110, 100]]
+    ])('sorts by %s in %s order', async (sortBy, sortOrder, expected) => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ sortBy, sortOrder, limit: 3 });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips.map(trip => trip.distance)).toEqual(expected);
+        expect(response.body.query.sortBy).toBe(sortBy);
+        expect(response.body.query.sortOrder).toBe(sortOrder);
+    });
+
+    test('combines search, filters, sorting and pagination', async () => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({
+                search: 'bridges',
+                region: 'kansai',
+                season: 'spring',
+                sortBy: 'distance',
+                sortOrder: 'asc',
+                page: 2,
+                limit: 1
+            });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips.map(trip => trip.id))
+            .toEqual(['TEST-09']);
+
+        expect(response.body.pagination.totalItems).toBe(2);
+        expect(response.body.pagination.totalPages).toBe(2);
+        expect(response.body.pagination.currentPage).toBe(2);
+    });
+
+    test.each([
+        ['asc', ['TEST-01', 'TEST-02', 'TEST-03']],
+        ['desc', ['TEST-12', 'TEST-11', 'TEST-10']]
+    ])('sorts by name in %s order', async (sortOrder, expectedIds) => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ sortBy: 'name', sortOrder, limit: 3 });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips.map(trip => trip.id)).toEqual(expectedIds);
+    });
+
+    test.each([
+        ['asc', ['central', 'hokkaido', 'kansai']],
+        ['desc', ['kansai', 'hokkaido', 'central']]
+    ])('sorts by region in %s order', async (sortOrder, expectedRegions) => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ sortBy: 'region', sortOrder, limit: 12 });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips.map(trip => trip.region))
+            .toEqual(expectedRegions.flatMap(region => Array(4).fill(region)));
+    });
 });

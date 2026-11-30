@@ -11,6 +11,9 @@ import {
 } from '../models/schedules.js';
 
 const MAX_LIMIT = 50;
+const MAX_SEARCH_LENGTH = 50;
+const ALLOWED_SORT_FIELDS = ['name', 'region', 'distance'];
+const ALLOWED_SORT_ORDERS = ['asc', 'desc'];
 
 export async function getTripById(req, res) {
     try {
@@ -64,6 +67,36 @@ export async function getAllTrips(req, res) {
         const regionParam = req.query.region ?? '';
         const seasonParam = req.query.season ?? '';
 
+        const searchParam = req.query.search ?? '';
+        const sortBy = req.query.sortBy ?? 'name';
+        const sortOrder = req.query.sortOrder ?? 'asc';
+
+        if (typeof searchParam !== 'string') {
+            return res.status(400).json({
+                error: 'Search must be a string.'
+            });
+        }
+
+        const search = searchParam.trim();
+
+        if (search.length > MAX_SEARCH_LENGTH) {
+            return res.status(400).json({
+                error: `Search must not exceed ${MAX_SEARCH_LENGTH} characters.`
+            });
+        }
+
+        if (!ALLOWED_SORT_FIELDS.includes(sortBy)) {
+            return res.status(400).json({
+                error: 'Sort field must be name, region, or distance.'
+            });
+        }
+
+        if (!ALLOWED_SORT_ORDERS.includes(sortOrder)) {
+            return res.status(400).json({
+                error: 'Sort order must be asc or desc.'
+            });
+        }
+
         if (typeof regionParam !== 'string' ||
             typeof seasonParam !== 'string') {
             return res.status(400).json({
@@ -85,7 +118,14 @@ export async function getAllTrips(req, res) {
         }
 
         const { trips, totalItems, availableFilters } =
-            await findPaginatedTrips({ page, limit, filters });
+            await findPaginatedTrips({
+                page,
+                limit,
+                filters,
+                search,
+                sortBy,
+                sortOrder
+            });
 
         const totalPages = Math.ceil(totalItems / limit);
 
@@ -99,10 +139,10 @@ export async function getAllTrips(req, res) {
         };
 
         const query = {
-            search: '',
+            search,
             filters,
-            sortBy: 'name',
-            sortOrder: 'asc'
+            sortBy,
+            sortOrder
         };
 
         return res.status(200).json({

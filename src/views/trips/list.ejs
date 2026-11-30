@@ -1,79 +1,109 @@
 <%- include('../partials/header') %>
-<h1><%- title %></h1>
+    <h1><%- title %></h1>
 
-<div id="filters">
-    Search by Region:
-    <select id="region-filter">
-        <option value="all">All Regions</option>
-    </select>
+    <form id="filters" class="trips-filters">
+        <label class="trip-filter-field trip-search-field" for="trip-search">
+            Search trips
+            <input type="search" id="trip-search" maxlength="50" placeholder="Search by name or description">
+        </label>
 
-    Search by Season:
-    <select id="season-filter">
-        <option value="all">Any Season</option>
-    </select>
-</div>
+        <button type="submit" id="trip-search-btn">Search</button>
 
-<p id="trips-loading" aria-live="polite">Loading trips...</p>
-<p id="trips-error" role="alert" hidden></p>
-<p id="trips-empty" aria-live="polite" hidden>No trips match these filters.</p>
+        <label class="trip-filter-field" for="region-filter">
+            Region
+            <select id="region-filter">
+                <option value="all">All Regions</option>
+            </select>
+        </label>
 
-<div class="routes-grid">
-    <template id="route-card-template">
-        <div class="route-card">
-            <div class="route-header">
-                <h2 class="route-name" data-field="name"></h2>
-                <span class="route-region" data-field="region"></span>
-            </div>
+        <label class="trip-filter-field" for="season-filter">
+            Season
+            <select id="season-filter">
+                <option value="all">Any Season</option>
+            </select>
+        </label>
 
-            <div class="station-info">
-                <div class="station">
-                    <div class="station-type">From:</div>
-                    <div class="station-name" data-field="startStation"></div>
+        <label class="trip-filter-field" for="trip-sort-by">
+            Sort by
+            <select id="trip-sort-by">
+                <option value="name">Name</option>
+                <option value="region">Region</option>
+                <option value="distance">Distance</option>
+            </select>
+        </label>
+
+        <label class="trip-filter-field" for="trip-sort-order">
+            Sort order
+            <select id="trip-sort-order">
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
+            </select>
+        </label>
+
+        <button type="button" id="trip-reset-btn">Reset filters</button>
+    </form>
+
+    <p id="trips-loading" aria-live="polite">Loading trips...</p>
+    <p id="trips-error" role="alert" hidden></p>
+    <p id="trips-empty" aria-live="polite" hidden>No trips match these filters.</p>
+
+    <div class="routes-grid">
+        <template id="route-card-template">
+            <div class="route-card">
+                <div class="route-header">
+                    <h2 class="route-name" data-field="name"></h2>
+                    <span class="route-region" data-field="region"></span>
                 </div>
-                <div class="route-arrow">&#8594;</div>
-                <div class="station">
-                    <div class="station-type">To:</div>
-                    <div class="station-name" data-field="endStation"></div>
+
+                <div class="station-info">
+                    <div class="station">
+                        <div class="station-type">From:</div>
+                        <div class="station-name" data-field="startStation"></div>
+                    </div>
+                    <div class="route-arrow">&#8594;</div>
+                    <div class="station">
+                        <div class="station-type">To:</div>
+                        <div class="station-name" data-field="endStation"></div>
+                    </div>
+                </div>
+
+                <div class="route-details">
+                    <div class="detail-item">
+                        <span class="detail-icon">&#128337;</span>
+                        <span><span class="detail-label">Duration:</span> <span data-field="duration"></span></span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-icon">&#128205;</span>
+                        <span><span class="detail-label">Distance:</span> <span data-field="distance"></span>km</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="season-badge" data-field="bestSeason"></span>
+                    </div>
+                </div>
+
+                <div class="route-description" data-field="description"></div>
+
+                <div class="highlights">
+                    <div class="highlights-list" data-field="highlights"></div>
+                </div>
+
+                <div class="route-actions">
+                    <a href="#" class="view-details-btn" data-field="details-link">View Details &amp; Book &#8594;</a>
                 </div>
             </div>
+        </template>
+    </div>
 
-            <div class="route-details">
-                <div class="detail-item">
-                    <span class="detail-icon">&#128337;</span>
-                    <span><span class="detail-label">Duration:</span> <span data-field="duration"></span></span>
-                </div>
-                <div class="detail-item">
-                    <span class="detail-icon">&#128205;</span>
-                    <span><span class="detail-label">Distance:</span> <span data-field="distance"></span>km</span>
-                </div>
-                <div class="detail-item">
-                    <span class="season-badge" data-field="bestSeason"></span>
-                </div>
-            </div>
+    <nav id="trips-pagination" aria-label="Trip pagination" hidden>
+        <p id="trips-pagination-summary" aria-live="polite"></p>
+        <button type="button" id="trips-prev" disabled>
+            Previous
+        </button>
+        <span id="trips-page-info" aria-live="polite"></span>
+        <button type="button" id="trips-next" disabled>
+            Next
+        </button>
 
-            <div class="route-description" data-field="description"></div>
+    </nav>
 
-            <div class="highlights">
-                <div class="highlights-list" data-field="highlights"></div>
-            </div>
-
-            <div class="route-actions">
-                <a href="#" class="view-details-btn" data-field="details-link">View Details &amp; Book &#8594;</a>
-            </div>
-        </div>
-    </template>
-</div>
-
-<nav id="trips-pagination" aria-label="Trip pagination" hidden>
-    <p id="trips-pagination-summary" aria-live="polite"></p>
-    <button type="button" id="trips-prev" disabled>
-        Previous
-    </button>
-    <span id="trips-page-info" aria-live="polite"></span>
-    <button type="button" id="trips-next" disabled>
-        Next
-    </button>
-
-</nav>
-
-<%- include('../partials/footer') %>
+    <%- include('../partials/footer') %>
