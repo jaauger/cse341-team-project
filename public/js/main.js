@@ -18,6 +18,7 @@ const hookRegionSorter = () => {
 
 const hookSeasonSorter = () => {
     const seasonSelect = document.getElementById('season-filter');
+
     if (seasonSelect) {
         seasonSelect.addEventListener('change', () => {
             const selectedSeason = seasonSelect.value;
@@ -39,6 +40,14 @@ const hookTripsCatalog = async () => {
     const templateEl = document.getElementById('route-card-template');
     const regionSelect = document.getElementById('region-filter');
     const seasonSelect = document.getElementById('season-filter');
+
+    const filtersForm = document.getElementById('filters');
+    const searchInput = document.getElementById('trip-search');
+    const searchButton = document.getElementById('trip-search-btn');
+    const sortBySelect = document.getElementById('trip-sort-by');
+    const sortOrderSelect = document.getElementById('trip-sort-order');
+    const resetButton = document.getElementById('trip-reset-btn');
+
     const loadingEl = document.getElementById('trips-loading');
     const errorEl = document.getElementById('trips-error');
     const emptyEl = document.getElementById('trips-empty');
@@ -52,7 +61,9 @@ const hookTripsCatalog = async () => {
         !listEl || !templateEl || !regionSelect || !seasonSelect ||
         !loadingEl || !errorEl || !emptyEl ||
         !paginationEl || !prevButton || !nextButton ||
-        !pageInfoEl || !paginationSummaryEl
+        !pageInfoEl || !paginationSummaryEl ||
+        !filtersForm || !searchInput || !searchButton ||
+        !sortBySelect || !sortOrderSelect || !resetButton
     ) {
         return;
     }
@@ -93,18 +104,44 @@ const hookTripsCatalog = async () => {
         emptyEl.hidden = true;
         regionSelect.disabled = true;
         seasonSelect.disabled = true;
+        searchInput.disabled = true;
+        searchButton.disabled = true;
+        sortBySelect.disabled = true;
+        sortOrderSelect.disabled = true;
+        resetButton.disabled = true;
         prevButton.disabled = true;
         nextButton.disabled = true;
 
         try {
             const pageUrl = new URL(window.location.href);
+
             const initialRegion = pageUrl.searchParams.get('region')?.trim() || 'all';
             const initialSeason = pageUrl.searchParams.get('season')?.trim() || 'all';
+            const initialSearch = pageUrl.searchParams.get('search')?.trim() || '';
+
+            const sortByParam = pageUrl.searchParams.get('sortBy');
+            const sortOrderParam = pageUrl.searchParams.get('sortOrder');
+
+            const initialSortBy = ['name', 'region', 'distance'].includes(sortByParam)
+                ? sortByParam : 'name';
+
+            const initialSortOrder = ['asc', 'desc'].includes(sortOrderParam)
+                ? sortOrderParam : 'asc';
+
+            searchInput.value = initialSearch;
+            sortBySelect.value = initialSortBy;
+            sortOrderSelect.value = initialSortOrder;
 
             const params = new URLSearchParams({
                 page: String(page),
-                limit: String(itemsPerPage)
+                limit: String(itemsPerPage),
+                sortBy: initialSortBy,
+                sortOrder: initialSortOrder
             });
+
+            if (initialSearch) {
+                params.set('search', initialSearch);
+            }
 
             if (initialRegion !== 'all') {
                 params.set('region', initialRegion);
@@ -217,10 +254,19 @@ const hookTripsCatalog = async () => {
             loadingEl.hidden = true;
             regionSelect.disabled = false;
             seasonSelect.disabled = false;
+            searchInput.disabled = false;
+            searchButton.disabled = false;
+            sortBySelect.disabled = false;
+            sortOrderSelect.disabled = false;
+            resetButton.disabled = false;
         }
     };
 
     const applyFilters = () => {
+        if (isLoading) {
+            return;
+        }
+
         const url = new URL(window.location.href);
 
         if (regionSelect.value === 'all') {
@@ -235,6 +281,26 @@ const hookTripsCatalog = async () => {
             url.searchParams.set('season', seasonSelect.value);
         }
 
+        const search = searchInput.value.trim();
+
+        if (search) {
+            url.searchParams.set('search', search);
+        } else {
+            url.searchParams.delete('search');
+        }
+
+        if (sortBySelect.value === 'name') {
+            url.searchParams.delete('sortBy');
+        } else {
+            url.searchParams.set('sortBy', sortBySelect.value);
+        }
+
+        if (sortOrderSelect.value === 'asc') {
+            url.searchParams.delete('sortOrder');
+        } else {
+            url.searchParams.set('sortOrder', sortOrderSelect.value);
+        }
+
         window.history.replaceState(null, '', url);
 
         loadTrips(1);
@@ -242,6 +308,23 @@ const hookTripsCatalog = async () => {
 
     regionSelect.addEventListener('change', applyFilters);
     seasonSelect.addEventListener('change', applyFilters);
+    sortBySelect.addEventListener('change', applyFilters);
+    sortOrderSelect.addEventListener('change', applyFilters);
+
+    filtersForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        applyFilters();
+    });
+
+    resetButton.addEventListener('click', () => {
+        searchInput.value = '';
+        regionSelect.value = 'all';
+        seasonSelect.value = 'all';
+        sortBySelect.value = 'name';
+        sortOrderSelect.value = 'asc';
+
+        applyFilters();
+    });
 
     prevButton.addEventListener('click', () => {
         if (!prevButton.disabled && !isLoading) {

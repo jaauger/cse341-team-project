@@ -448,8 +448,8 @@ router.get('/schedules', getAllSchedules);
  * @openapi
  * /trips:
  *   get:
- *     summary: Filter and paginate trips
- *     description: Returns a paginated list of trips with optional region and season filters, pagination metadata, and available filter values.
+ *     summary: Search, filter, sort and paginate trips
+ *     description: Returns a paginated list of trips with case-insensitive keyword searching, region and season filtering, configurable sorting, pagination metadata, and available filter values.
  *     tags:
  *       - Trips
  *     parameters:
@@ -484,6 +484,30 @@ router.get('/schedules', getAllSchedules);
  *         schema:
  *           type: string
  *           example: winter
+ *       - name: search
+ *         in: query
+ *         required: false
+ *         description: Case-insensitive keyword search by trip name or description.
+ *         schema:
+ *           type: string
+ *           maxLength: 50
+ *           example: steam
+ *       - name: sortBy
+ *         in: query
+ *         required: false
+ *         description: Field used to sort matching trips before pagination.
+ *         schema:
+ *           type: string
+ *           enum: [name, region, distance]
+ *           default: name
+ *       - name: sortOrder
+ *         in: query
+ *         required: false
+ *         description: Sorting direction.
+ *         schema:
+ *           type: string
+ *           enum: [asc, desc]
+ *           default: asc
  *     responses:
  *       '200':
  *         description: Successfully retrieved trip data.
@@ -521,7 +545,9 @@ router.get('/schedules', getAllSchedules);
  *                   properties:
  *                     search:
  *                       type: string
- *                       example: ''
+ *                       maxLength: 50
+ *                       description: Applied keyword search.
+ *                       example: steam
  *                     filters:
  *                       type: object
  *                       description: Applied filters. Unused filters are omitted.
@@ -534,10 +560,12 @@ router.get('/schedules', getAllSchedules);
  *                           example: autumn
  *                     sortBy:
  *                       type: string
- *                       example: name
+ *                       enum: [name, region, distance]
+ *                       example: distance
  *                     sortOrder:
  *                       type: string
- *                       example: asc
+ *                       enum: [asc, desc]
+ *                       example: desc
  *                 availableFilters:
  *                   type: object
  *                   description: Available filter values across the entire trip collection.
@@ -553,7 +581,7 @@ router.get('/schedules', getAllSchedules);
  *                         type: string
  *                       example: [autumn, spring, winter]
  *       '400':
- *         description: Invalid pagination or filter parameters.
+ *         description: Invalid pagination, search, filter, or sorting parameters.
  *         content:
  *           application/json:
  *             schema:

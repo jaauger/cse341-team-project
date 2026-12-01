@@ -8,8 +8,23 @@ export async function getAllTrips() {
     return trip.find({}).lean();
 }
 
-export async function getPaginatedTrips({ page, limit, filters = {} }) {
+export async function getPaginatedTrips({
+    page,
+    limit,
+    filters = {},
+    search = '',
+    sortBy = 'name',
+    sortOrder = 'asc'
+}) {
     const criteria = {};
+    if (search) {
+        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+        criteria.$or = [
+            { name: { $regex: escapedSearch, $options: 'i' } },
+            { description: { $regex: escapedSearch, $options: 'i' } }
+        ];
+    }
 
     if (filters.region) {
         criteria.region = filters.region;
@@ -21,7 +36,10 @@ export async function getPaginatedTrips({ page, limit, filters = {} }) {
     const skip = (page - 1) * limit;
 
     const trips = await trip.find(criteria)
-        .sort({ name: 1, _id: 1 })
+        .sort({
+            [sortBy]: sortOrder === 'desc' ? -1 : 1,
+            _id: 1
+        })
         .skip(skip)
         .limit(limit)
         .lean();
