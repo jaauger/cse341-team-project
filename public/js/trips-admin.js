@@ -25,6 +25,7 @@ let tripsById = new Map();
 let stationsById = new Map();
 let allStations = [];
 let allSchedules = [];
+let filtersPopulated = false;
 
 // Safely extract a JSON error message from a failed fetch response
 const getErrorMessage = async (response, fallback) => {
@@ -56,7 +57,7 @@ const getSchedulesForTrip = (tripId) => {
 };
 
 // Call the shared GET /api/trips endpoint using the team's agreed query parameters
-// (page, limit, search, region, season) and read the { trips, pagination, query } response
+// (page, limit, search, region, season) and read trips, pagination, and availableFilters
 const fetchTripsPage = async ({ page, limit, search, region, season }) => {
     const params = new URLSearchParams({
         page: String(page),
@@ -77,8 +78,39 @@ const fetchTripsPage = async ({ page, limit, search, region, season }) => {
 
     return {
         trips: Array.isArray(payload.trips) ? payload.trips : [],
-        pagination: payload.pagination || null
+        pagination: payload.pagination || null,
+        availableFilters: payload.availableFilters || null
     };
+};
+
+// Populate the Region and Season dropdowns once using database values from the API
+const populateFilterDropdowns = (availableFilters) => {
+    if (filtersPopulated || !availableFilters || !filterForm) return;
+
+    const fillSelect = (selectEl, values, defaultLabel) => {
+        if (!selectEl || !Array.isArray(values)) return;
+
+        const currentValue = selectEl.value;
+        selectEl.replaceChildren();
+
+        const defaultOption = document.createElement('option');
+        defaultOption.value = '';
+        defaultOption.textContent = defaultLabel;
+        selectEl.append(defaultOption);
+
+        for (const value of values) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = value.charAt(0).toUpperCase() + value.slice(1);
+            selectEl.append(option);
+        }
+
+        selectEl.value = currentValue;
+    };
+
+    fillSelect(filterForm.elements.region, availableFilters.regions, 'All Regions');
+    fillSelect(filterForm.elements.season, availableFilters.seasons, 'All Seasons');
+    filtersPopulated = true;
 };
 
 // Update the page counter text and enable/disable Previous and Next buttons
@@ -133,12 +165,13 @@ const renderTrips = () => {
     tripList.replaceChildren(fragment);
 };
 
-// Fetch the active page/filter set from /api/trips and refresh both list and pagination UI
+// Fetch the active page/filter set from /api/trips and refresh filters, list, and pagination UI
 const loadTrips = async () => {
     statusMessage.textContent = 'Loading trips...';
     try {
-        const { trips, pagination } = await fetchTripsPage(state);
+        const { trips, pagination, availableFilters } = await fetchTripsPage(state);
         tripsById = new Map(trips.map((trip) => [trip.id, trip]));
+        populateFilterDropdowns(availableFilters);
         renderTrips();
         updatePaginationUI(pagination);
         statusMessage.textContent = '';
