@@ -1,4 +1,3 @@
-
 import bcrypt from 'bcrypt';
 import User from './schemas/users.js';
 import Role from './schemas/roles.js';
@@ -17,6 +16,19 @@ const getUsers = async () => {
         .populate('role');
 };
 
+const getPaginatedUsers = async ({ filter = {}, skip, limit, sortDirection }) => {
+    return await User.find(filter)
+        .collation({ locale: 'en', strength: 2 })
+        .sort({ username: sortDirection, _id: 1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('role');
+};
+
+const countUsers = async (filter = {}) => {
+    return await User.countDocuments(filter);
+};
+
 const getUserById = async (id) => {
     return await User.findById(id)
         .populate('role');
@@ -32,7 +44,7 @@ const updateUserRole = async (id, roleName) => {
     return await User.findByIdAndUpdate(
         id,
         { role: role._id },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).populate('role');
 };
 
@@ -50,6 +62,7 @@ const verifyPassword = async (password, passwordHash) => {
 };
 
 export { createUser, findUserByEmail,
-         getUsers, getUserById, updateUserRole, deleteUser,
+         getUsers, getPaginatedUsers, countUsers,
+         getUserById, updateUserRole, deleteUser,
          hashPassword, verifyPassword
  };

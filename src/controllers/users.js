@@ -1,9 +1,13 @@
 import {
-    getUsers as findUsers,
-    getUserById as findUserById,
+    getPaginatedUsers as findPaginatedUsers,
+    countUsers as countAllUsers,
     updateUserRole as changeUserRole,
     deleteUser as removeUser
 } from '../models/users.js';
+import Role from '../models/schemas/roles.js';
+
+const MAX_LIMIT = 50;
+const MAX_TEXT_LENGTH = 50;
 
 const toPublicUser = (user) => {
     if (!user) {
@@ -24,17 +28,141 @@ const toPublicUser = (user) => {
 };
 
 const getUsers = async (req, res) => {
-    try {
-        let users;
+    const pageParam = req.query.page ?? '1';
+    const limitParam = req.query.limit ?? '10';
+    const searchParam = req.query.search ?? '';
+    const roleParam = req.query.role ?? '';
+    const sortByParam = req.query.sortBy ?? 'username';
+    const sortOrderParam = req.query.sortOrder ?? 'asc';
 
-        if (req.user.role === 'admin') {
-            users = await findUsers();
-        } else {
-            const user = await findUserById(req.user.id);
-            users = user ? [user] : [];
+    // Validate search and role parameter types.
+    if (
+        typeof searchParam !== 'string' ||
+        typeof roleParam !== 'string'
+    ) {
+        return res.status(400).json({
+            error: 'Search and role parameters must be strings.'
+        });
+    }
+
+    const search = searchParam.trim();
+    const roleName = roleParam.trim();
+
+    if (search.length > MAX_TEXT_LENGTH) {
+        return res.status(400).json({
+            error: `Search must not exceed ${MAX_TEXT_LENGTH} characters.`
+        });
+    }
+
+    const allowedRoles = ['customer', 'admin'];
+
+    if (roleName && !allowedRoles.includes(roleName)) {
+        return res.status(400).json({
+            error: 'Invalid role.',
+            allowedRoles
+        });
+    }
+
+    // Validate pagination parameters.
+    const isPositiveInteger = (value) =>
+        typeof value === 'string' && /^[1-9]\d*$/.test(value);
+
+    if (!isPositiveInteger(pageParam) || !isPositiveInteger(limitParam)) {
+        return res.status(400).json({
+            error: 'Page and limit must be positive integers.'
+        });
+    }
+
+    const page = Number(pageParam);
+    const limit = Number(limitParam);
+
+    if (
+        !Number.isSafeInteger(page) ||
+        !Number.isSafeInteger(limit) ||
+        limit > MAX_LIMIT
+    ) {
+        return res.status(400).json({
+            error: `Page must be a positive integer and limit must be between 1 and ${MAX_LIMIT}.`
+        });
+    }
+
+    const skip = (page - 1) * limit;
+
+    if (!Number.isSafeInteger(skip)) {
+        return res.status(400).json({
+            error: 'Requested page is too large.'
+        });
+    }
+
+    // Validate sorting parameters.
+    const allowedSortFields = ['username'];
+
+    if (!allowedSortFields.includes(sortByParam)) {
+        return res.status(400).json({
+            error: 'Invalid sort field.',
+            allowedFields: allowedSortFields
+        });
+    }
+
+    const allowedSortOrders = ['asc', 'desc'];
+
+    if (!allowedSortOrders.includes(sortOrderParam)) {
+        return res.status(400).json({
+            error: 'Sort order must be asc or desc.'
+        });
+    }
+
+    const sortDirection = sortOrderParam === 'desc' ? -1 : 1;
+
+    try {
+        const filter = {};
+
+        // Apply keyword search.
+        if (search) {
+            filter.$text = { $search: search };
         }
 
-        return res.status(200).json(users.map(toPublicUser).filter(Boolean));
+        // Resolve the requested role to its database reference.
+        if (roleName) {
+            const role = await Role.findOne({
+                name: roleName
+            }).select('_id');
+
+            filter.role = role ? role._id : { $in: [] };
+        }
+
+        // Restrict non-administrators to their own account.
+        if (req.user.role !== 'admin') {
+            filter._id = req.user.id;
+        }
+
+        // Apply identical filters to results and pagination totals.
+        const [users, totalItems] = await Promise.all([
+            findPaginatedUsers({ filter, skip, limit, sortDirection }),
+            countAllUsers(filter)
+        ]);
+
+        const totalPages = Math.ceil(totalItems / limit);
+
+        return res.status(200).json({
+            users: users.map(toPublicUser).filter(Boolean),
+            pagination: {
+                totalItems,
+                totalPages,
+                currentPage: page,
+                itemsPerPage: limit,
+                hasNextPage: page < totalPages,
+                hasPreviousPage: page > 1 && totalPages > 0
+            },
+            query: {
+                search,
+                filters: {
+                    role: roleName || null
+                },
+                sortBy: sortByParam,
+                sortOrder: sortOrderParam
+            }
+        });
     } catch (error) {
         console.error('Error fetching users:', error);
 
@@ -105,7 +233,7 @@ const deleteUser = async (req, res) => {
 };
 
 const getUsersPage = (req, res) => {
-    return res.render('admin', {
+    return res.render('users-admin', {
         title: 'User Management',
         isAdmin: req.user.role === 'admin'
     });
