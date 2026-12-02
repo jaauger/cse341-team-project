@@ -448,19 +448,147 @@ router.get('/schedules', getAllSchedules);
  * @openapi
  * /trips:
  *   get:
- *     summary: Get all trips
- *     description: Returns the available trips in the Kizuna Rail database.
+ *     summary: Search, filter, sort and paginate trips
+ *     description: Returns a paginated list of trips with case-insensitive keyword searching, region and season filtering, configurable sorting, pagination metadata, and available filter values.
  *     tags:
  *       - Trips
+ *     parameters:
+ *       - name: page
+ *         in: query
+ *         required: false
+ *         description: Page number to retrieve.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *       - name: limit
+ *         in: query
+ *         required: false
+ *         description: Number of trips per page.
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 10
+ *       - name: region
+ *         in: query
+ *         required: false
+ *         description: Filter trips by exact region. Omit or use all for any region.
+ *         schema:
+ *           type: string
+ *           example: hokkaido
+ *       - name: season
+ *         in: query
+ *         required: false
+ *         description: Filter trips by exact best season. Omit or use all for any season.
+ *         schema:
+ *           type: string
+ *           example: winter
+ *       - name: search
+ *         in: query
+ *         required: false
+ *         description: Case-insensitive keyword search by trip name or description.
+ *         schema:
+ *           type: string
+ *           maxLength: 50
+ *           example: steam
+ *       - name: sortBy
+ *         in: query
+ *         required: false
+ *         description: Field used to sort matching trips before pagination.
+ *         schema:
+ *           type: string
+ *           enum: [name, region, distance]
+ *           default: name
+ *       - name: sortOrder
+ *         in: query
+ *         required: false
+ *         description: Sorting direction.
+ *         schema:
+ *           type: string
+ *           enum: [asc, desc]
+ *           default: asc
  *     responses:
  *       '200':
  *         description: Successfully retrieved trip data.
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 type: object
+ *               type: object
+ *               properties:
+ *                 trips:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     totalItems:
+ *                       type: integer
+ *                       minimum: 0
+ *                     totalPages:
+ *                       type: integer
+ *                       minimum: 0
+ *                     currentPage:
+ *                       type: integer
+ *                       minimum: 1
+ *                     itemsPerPage:
+ *                       type: integer
+ *                       minimum: 1
+ *                       maximum: 50
+ *                     hasNextPage:
+ *                       type: boolean
+ *                     hasPreviousPage:
+ *                       type: boolean
+ *                 query:
+ *                   type: object
+ *                   properties:
+ *                     search:
+ *                       type: string
+ *                       maxLength: 50
+ *                       description: Applied keyword search.
+ *                       example: steam
+ *                     filters:
+ *                       type: object
+ *                       description: Applied filters. Unused filters are omitted.
+ *                       properties:
+ *                         region:
+ *                           type: string
+ *                           example: kansai
+ *                         season:
+ *                           type: string
+ *                           example: autumn
+ *                     sortBy:
+ *                       type: string
+ *                       enum: [name, region, distance]
+ *                       example: distance
+ *                     sortOrder:
+ *                       type: string
+ *                       enum: [asc, desc]
+ *                       example: desc
+ *                 availableFilters:
+ *                   type: object
+ *                   description: Available filter values across the entire trip collection.
+ *                   properties:
+ *                     regions:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                       example: [central, hokkaido, kansai]
+ *                     seasons:
+ *                       type: array
+ *                       items:
+ *                         type: string
+ *                       example: [autumn, spring, winter]
+ *       '400':
+ *         description: Invalid pagination, search, filter, or sorting parameters.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
  *       '500':
  *         description: Internal server error.
  */
@@ -627,8 +755,8 @@ router.get('/stations/:id', getStationById);
  * @openapi
  * /bookings:
  *   get:
- *     summary: Get one page of bookings for the logged-in user
- *     description: Requires login. Admins get every booking. Other users get only the bookings where their email matches one of the passengers (capital letters do not matter). Sorted by booking date, newest first. Returns one page at a time, plus page info. The Bookings Admin page uses this to fill in its list.
+ *     summary: Get one page of bookings for the logged-in user, with optional filters
+ *     description: Requires login. Admins get every booking. Other users get only the bookings where their email matches one of the passengers (capital letters do not matter). Sorted by booking date, newest first. Returns one page at a time, plus page info and a query info card. Can be narrowed by ticket class and by booking date range. Filters can be used alone or together, and they never let a normal user see someone else's bookings. The Bookings Admin page uses this to fill in its list.
  *     tags:
  *       - Bookings
  *     parameters:
@@ -649,9 +777,32 @@ router.get('/stations/:id', getStationById);
  *           maximum: 50
  *           default: 10
  *         description: The most bookings to return on one page.
+ *       - in: query
+ *         name: ticketClass
+ *         required: false
+ *         schema:
+ *           type: string
+ *           example: premium
+ *         description: Show only bookings with this ticket class. Must be a real ticket class from the ticket classes collection (standard, premium, or first). Capital letters do not matter.
+ *       - in: query
+ *         name: startDate
+ *         required: false
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: '2026-11-01'
+ *         description: Show only bookings made on or after the start of this day (UTC). Format YYYY-MM-DD.
+ *       - in: query
+ *         name: endDate
+ *         required: false
+ *         schema:
+ *           type: string
+ *           format: date
+ *           example: '2026-11-30'
+ *         description: Show only bookings made on or before the END of this day (UTC). Format YYYY-MM-DD. Must not be before startDate.
  *     responses:
  *       '200':
- *         description: Successfully retrieved one page of bookings. A page past the end returns an empty bookings list.
+ *         description: Successfully retrieved one page of bookings. A page past the end, or filters that match nothing, return an empty bookings list.
  *         content:
  *           application/json:
  *             schema:
@@ -713,8 +864,38 @@ router.get('/stations/:id', getStationById);
  *                     hasPreviousPage:
  *                       type: boolean
  *                       example: false
+ *                 query:
+ *                   type: object
+ *                   description: Which filters and sorting were used. Same shape as the Trains search. Filters that were not used are null.
+ *                   properties:
+ *                     search:
+ *                       type: string
+ *                       nullable: true
+ *                       description: Always null. Booking Admin has no keyword search.
+ *                       example: null
+ *                     filters:
+ *                       type: object
+ *                       properties:
+ *                         ticketClass:
+ *                           type: string
+ *                           nullable: true
+ *                           example: premium
+ *                         startDate:
+ *                           type: string
+ *                           nullable: true
+ *                           example: '2026-11-01'
+ *                         endDate:
+ *                           type: string
+ *                           nullable: true
+ *                           example: '2026-11-30'
+ *                     sortBy:
+ *                       type: string
+ *                       example: createdAt
+ *                     sortOrder:
+ *                       type: string
+ *                       example: desc
  *       '400':
- *         description: Invalid page or limit.
+ *         description: Invalid page or limit, a ticket class that does not exist, a date that is not a real YYYY-MM-DD date, a startDate after the endDate, or a filter sent more than once.
  *         content:
  *           application/json:
  *             schema:
@@ -722,7 +903,7 @@ router.get('/stations/:id', getStationById);
  *               properties:
  *                 error:
  *                   type: string
- *                   example: Page and limit must be positive integers.
+ *                   example: startDate must be on or before endDate.
  *       '401':
  *         description: Not logged in.
  *       '500':
@@ -730,16 +911,21 @@ router.get('/stations/:id', getStationById);
  */
 /*
  * PLAIN ENGLISH: The address the Booking Admin page calls to get ONE PAGE
- *   of bookings for whoever is logged in.
+ *   of bookings for whoever is logged in, narrowed by any filters.
  * LOGIC: requireApiLogin runs first and sends 401 if nobody is logged in.
- *   Then getAllBookings reads page and limit, sends 400 if they are bad,
- *   and sends back { bookings, pagination }.
+ *   Then getAllBookings checks page, limit, ticketClass, startDate, and
+ *   endDate, sends 400 if any are bad, and sends back
+ *   { bookings, pagination, query }.
  * WHY WE NEED IT: Bookings (issue #16) created /api/bookings. Feature Set 4
- *   (issue #19) made each person see the right list. Week 5 (issue #35)
- *   adds paging, 10 at a time, sorted by booking date.
+ *   (issue #19) made each person see the right list. Week 5 adds paging,
+ *   10 at a time, sorted by booking date (issue #35), and filtering by
+ *   ticket class and booking date range (issue #43).
  * LEARNING GAP: The @openapi notes above are only comments. They do not
  *   change how the code runs. npm run swagger reads them and rebuilds
  *   swagger.json, which is what the /api-docs page shows.
+ *   The route line itself did not change for filtering. The filters arrive
+ *   in the same web address (after the "?"), so the same route handles
+ *   them. Only the controller learned to read them.
  *   This file only writes '/bookings'. The '/api' in front is added by
  *   src/routes/router.js.
  * DATA COMES FROM: getAllBookings in src/controllers/bookings.js, which
@@ -867,35 +1053,204 @@ router.delete('/bookings/:id', requireApiLogin, deleteBooking);
  * @openapi
  * /users:
  *   get:
- *     summary: Get the authenticated user's account or all users
- *     description: Administrators receive all users. Normal users receive only their own account.
+ *     summary: Get a paginated user list
+ *     description: >
+ *       Returns a paginated user list sorted by username. Administrators
+ *       can filter users by role and search display names, usernames, and
+ *       email addresses. Other authenticated users receive only their own
+ *       account, with the same filters applied. Valid requests with no
+ *       matching users return an empty users array and pagination metadata.
  *     tags:
  *       - Users
  *     security:
  *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         required: false
+ *         schema:
+ *           type: string
+ *           maxLength: 50
+ *         description: >
+ *           Keyword search across display names, usernames, and email
+ *           addresses. Values longer than 50 characters are rejected.
+ *       - in: query
+ *         name: role
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - customer
+ *             - admin
+ *         description: Filter users by role.
+ *       - in: query
+ *         name: page
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           default: 1
+ *         description: Page number to return; must be a positive integer.
+ *       - in: query
+ *         name: limit
+ *         required: false
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 10
+ *         description: Number of users per page; must be between 1 and 50.
+ *       - in: query
+ *         name: sortBy
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - username
+ *           default: username
+ *         description: User field used for sorting.
+ *       - in: query
+ *         name: sortOrder
+ *         required: false
+ *         schema:
+ *           type: string
+ *           enum:
+ *             - asc
+ *             - desc
+ *           default: asc
+ *         description: Sort direction; username sorting is case-insensitive.
  *     responses:
  *       '200':
- *         description: Successfully retrieved user data.
+ *         description: Successfully retrieved user data and pagination metadata.
  *         content:
  *           application/json:
  *             schema:
- *               type: array
- *               items:
- *                 type: object
- *                 properties:
- *                   id:
+ *               type: object
+ *               properties:
+ *                 users:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       displayName:
+ *                         type: string
+ *                       username:
+ *                         type: string
+ *                       email:
+ *                         type: string
+ *                       role:
+ *                         type: string
+ *                         nullable: true
+ *                         enum:
+ *                           - customer
+ *                           - admin
+ *                 pagination:
+ *                   type: object
+ *                   properties:
+ *                     totalItems:
+ *                       type: integer
+ *                     totalPages:
+ *                       type: integer
+ *                     currentPage:
+ *                       type: integer
+ *                     itemsPerPage:
+ *                       type: integer
+ *                     hasNextPage:
+ *                       type: boolean
+ *                     hasPreviousPage:
+ *                       type: boolean
+ *                 query:
+ *                   type: object
+ *                   properties:
+ *                     search:
+ *                       type: string
+ *                     filters:
+ *                       type: object
+ *                       properties:
+ *                         role:
+ *                           type: string
+ *                           nullable: true
+ *                           enum:
+ *                             - customer
+ *                             - admin
+ *                     sortBy:
+ *                       type: string
+ *                       enum:
+ *                         - username
+ *                     sortOrder:
+ *                       type: string
+ *                       enum:
+ *                         - asc
+ *                         - desc
+ *             example:
+ *               users: []
+ *               pagination:
+ *                 totalItems: 0
+ *                 totalPages: 0
+ *                 currentPage: 1
+ *                 itemsPerPage: 10
+ *                 hasNextPage: false
+ *                 hasPreviousPage: false
+ *               query:
+ *                 search: ""
+ *                 filters:
+ *                   role: null
+ *                 sortBy: username
+ *                 sortOrder: asc
+ *       '400':
+ *         description: Invalid pagination or sorting parameters.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 error:
+ *                   type: string
+ *                 allowedFields:
+ *                   type: array
+ *                   items:
  *                     type: string
- *                   displayName:
- *                     type: string
- *                   username:
- *                     type: string
- *                   email:
- *                     type: string
- *                   role:
+ *                     enum:
+ *                       - username
+ *                 allowedRoles:
+ *                   type: array
+ *                   items:
  *                     type: string
  *                     enum:
  *                       - customer
  *                       - admin
+ *             examples:
+ *               invalidPagination:
+ *                 summary: Invalid page or limit
+ *                 value:
+ *                   error: Page and limit must be positive integers.
+ *               invalidSortField:
+ *                 summary: Unsupported sort field
+ *                 value:
+ *                   error: Invalid sort field.
+ *                   allowedFields:
+ *                     - username
+ *               invalidSortOrder:
+ *                 summary: Unsupported sort direction
+ *                 value:
+ *                   error: Sort order must be asc or desc.
+ *               invalidSearch:
+ *                 summary: Search text exceeds the maximum length
+ *                 value:
+ *                   error: Search must not exceed 50 characters.
+ *               invalidRole:
+ *                 summary: Unsupported role
+ *                 value:
+ *                   error: Invalid role.
+ *                   allowedRoles:
+ *                     - customer
+ *                     - admin
+ *               invalidSearchType:
+ *                 summary: Search or role is not a string
+ *                 value:
+ *                   error: Search and role parameters must be strings.
  *       '401':
  *         description: Authentication is required.
  *       '500':
