@@ -1189,3 +1189,296 @@ describe('GET /api/bookings filtering', () => {
   });
 
 });
+/*
+ * PLAIN ENGLISH: A good booking to use in the update tests. It keeps the
+ *   customer's email as the passenger, so the customer still "owns" it.
+ * LOGIC: Every field passes the update rules: a real ticket class, a real
+ *   weekday, and one passenger with a first name, last name, and email.
+ * WHY WE NEED IT: Several update tests send the same good data. Writing it
+ *   once keeps the tests short and makes sure they all send the same thing.
+ * LEARNING GAP: Seeded bookings start as "standard" on "monday". We change
+ *   them to "premium" on "friday" so it is easy to see the change happened.
+ * DATA COMES FROM: The update rules in buildBookingUpdate
+ *   (src/controllers/bookings.js) and the ticket classes starter data.
+ */
+const UPDATE_PAYLOAD = {
+  ticketClass: 'premium',
+  selectedDay: 'friday',
+  passengers: [
+    {
+      firstName: 'Updated',
+      lastName: 'Passenger',
+      email: CUSTOMER_EMAIL,
+      phone: '808-555-0100'
+    }
+  ]
+};
+
+/*
+ * PLAIN ENGLISH: Look up one booking straight from the practice database.
+ * LOGIC: Find the booking whose id matches the code we pass in.
+ * WHY WE NEED IT: The lesson says write tests must check the database too,
+ *   not just the response, to prove the change really happened.
+ * LEARNING GAP: This reads the practice database (MongoDB Memory Server),
+ *   never the real one. It returns null when the booking is not there.
+ * DATA COMES FROM: The "bookings" collection in the test database.
+ */
+async function findSavedBooking(id) {
+  return getDb().collection('bookings').findOne({ id });
+}
+
+/*
+ * PLAIN ENGLISH: Tests for creating a booking with the booking form.
+ * LOGIC: Send the same fields the form sends to POST /trips/book. Check that
+ *   it sends the user to the thank-you page, then check the database.
+ * WHY WE NEED IT: Task 2 asks us to test creating bookings with real starter
+ *   data and prove the booking was saved.
+ * LEARNING GAP: This route is a page route, not an API route, so a good
+ *   answer is 302 (a redirect to the thank-you page), not 201 with JSON.
+ *   The confirmation code is inside the redirect address.
+ * DATA COMES FROM: Starter data schedule 1, trip alpine-panorama (runs
+ *   Monday to Friday), and ticket class standard.
+ */
+describe('POST /trips/book creating bookings', () => {
+  const formBooking = {
+    scheduleId: '1',
+    tripId: 'alpine-panorama',
+    ticketClass: 'standard',
+    selectedDay: 'monday',
+    passengers: [
+      {
+        firstName: 'New',
+        lastName: 'Traveler',
+        email: 'new.traveler@example.com',
+        phone: ''
+      }
+    ]
+  };
+
+  test('saves a valid booking and redirects to the thank-you page', async () => {
+    const response = await request(app)
+      .post('/trips/book')
+      .send(formBooking);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.location).toMatch(/^\/trips\/confirmation\/.+$/);
+
+    const code = response.headers.location.split('/').pop();
+    const saved = await findSavedBooking(code);
+
+    expect(saved).not.toBeNull();
+    expect(saved.scheduleId).toBe(1);
+    expect(saved.tripId).toBe('alpine-panorama');
+    expect(saved.ticketClass).toBe('standard');
+    expect(saved.selectedDay).toBe('monday');
+    expect(saved.passengers[0].email).toBe('new.traveler@example.com');
+    expect(saved.createdAt).toBeInstanceOf(Date);
+  });
+
+  test('ignores a confirmation code sent by the user', async () => {
+    const response = await request(app)
+      .post('/trips/book')
+      .send({ ...formBooking, id: 'HACKED-001' });
+
+    expect(response.status).toBe(302);
+
+    const code = response.headers.location.split('/').pop();
+
+    expect(code).not.toBe('HACKED-001');
+    expect(await findSavedBooking('HACKED-001')).toBeNull();
+    expect(await findSavedBooking(code)).not.toBeNull();
+  });
+});
+
+/*
+ * PLAIN ENGLISH: Tests for changing a booking (PUT /api/bookings/:id).
+ * LOGIC: Seed 2 bookings. TEST-001 belongs to the customer and TEST-002
+ *   belongs to someone else. Then try updates as the owner, an admin,
+ *   a different customer, someone signed out, and with bad data.
+ * WHY WE NEED IT: Task 2 asks us to test updates with the login and
+ *   ownership rules, and to check the database after each one.
+ * LEARNING GAP: The controller checks in this order: 404 (not found),
+ *   then 403 (not allowed), then 400 (bad data). That is why the bad data
+ *   tests sign in as admin, so the 403 check does not stop them first.
+ * DATA COMES FROM: seedBookings and loginAs at the top of this file.
+ */
+describe('PUT /api/bookings/:id updating bookings', () => {
+  test('lets a passenger update their own booking', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    await seedBookings(2);
+
+    const response = await agent
+      .put('/api/bookings/TEST-001')
+      .send(UPDATE_PAYLOAD);
+
+    expect(response.status).toBe(200);
+    expect(response.body.ticketClass).toBe('premium');
+    expect(response.body.selectedDay).toBe('friday');
+
+    const saved = await findSavedBooking('TEST-001');
+
+    expect(saved.ticketClass).toBe('premium');
+    expect(saved.selectedDay).toBe('friday');
+    expect(saved.passengers[0].firstName).toBe('Updated');
+  });
+
+  test('lets an admin update any booking', async () => {
+    const agent = await loginAs('admin');
+
+    await seedBookings(2);
+
+    const response = await agent
+      .put('/api/bookings/TEST-002')
+      .send(UPDATE_PAYLOAD);
+
+    expect(response.status).toBe(200);
+
+    const saved = await findSavedBooking('TEST-002');
+
+    expect(saved.ticketClass).toBe('premium');
+    expect(saved.selectedDay).toBe('friday');
+  });
+
+  test('blocks a customer from updating someone else\'s booking', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    await seedBookings(2);
+
+    const response = await agent
+      .put('/api/bookings/TEST-002')
+      .send(UPDATE_PAYLOAD);
+
+    expect(response.status).toBe(403);
+    expect(response.body).toHaveProperty('error');
+
+    const saved = await findSavedBooking('TEST-002');
+
+    expect(saved.ticketClass).toBe('standard');
+    expect(saved.selectedDay).toBe('monday');
+  });
+
+  test('blocks updates when signed out', async () => {
+    await seedBookings(2);
+
+    const response = await request(app)
+      .put('/api/bookings/TEST-001')
+      .send(UPDATE_PAYLOAD);
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required.');
+
+    const saved = await findSavedBooking('TEST-001');
+
+    expect(saved.ticketClass).toBe('standard');
+  });
+
+  test('returns 404 for a booking code that does not exist', async () => {
+    const agent = await loginAs('admin');
+
+    const response = await agent
+      .put('/api/bookings/NOPE-999')
+      .send(UPDATE_PAYLOAD);
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toContain('No booking found');
+  });
+
+  test.each([
+    [
+      'a ticket class that does not exist',
+      { ...UPDATE_PAYLOAD, ticketClass: 'economy' },
+      'ticketClass must be one of'
+    ],
+    [
+      'a day that is not a weekday',
+      { ...UPDATE_PAYLOAD, selectedDay: 'funday' },
+      'selectedDay must be a day of the week'
+    ],
+    [
+      'no passengers',
+      { ...UPDATE_PAYLOAD, passengers: [] },
+      'At least one passenger is required.'
+    ]
+  ])('rejects an update with %s', async (_label, payload, message) => {
+    const agent = await loginAs('admin');
+
+    await seedBookings(2);
+
+    const response = await agent
+      .put('/api/bookings/TEST-001')
+      .send(payload);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain(message);
+
+    const saved = await findSavedBooking('TEST-001');
+
+    expect(saved.ticketClass).toBe('standard');
+    expect(saved.selectedDay).toBe('monday');
+  });
+});
+
+/*
+ * PLAIN ENGLISH: Tests for deleting a booking (DELETE /api/bookings/:id).
+ * LOGIC: Seed 2 bookings, then try deleting as the owner, an admin, a
+ *   different customer, someone signed out, and with a fake code. After
+ *   each one, check if the booking is gone or still there.
+ * WHY WE NEED IT: Task 2 asks us to test deletes with the login and
+ *   ownership rules, and to prove the booking was really removed.
+ * LEARNING GAP: 204 means "it worked, and there is nothing to send back,"
+ *   so we check the database instead of the response body.
+ * DATA COMES FROM: seedBookings and loginAs at the top of this file.
+ */
+describe('DELETE /api/bookings/:id deleting bookings', () => {
+  test('lets a passenger delete their own booking', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    await seedBookings(2);
+
+    const response = await agent.delete('/api/bookings/TEST-001');
+
+    expect(response.status).toBe(204);
+    expect(await findSavedBooking('TEST-001')).toBeNull();
+  });
+
+  test('lets an admin delete any booking', async () => {
+    const agent = await loginAs('admin');
+
+    await seedBookings(2);
+
+    const response = await agent.delete('/api/bookings/TEST-002');
+
+    expect(response.status).toBe(204);
+    expect(await findSavedBooking('TEST-002')).toBeNull();
+  });
+
+  test('blocks a customer from deleting someone else\'s booking', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    await seedBookings(2);
+
+    const response = await agent.delete('/api/bookings/TEST-002');
+
+    expect(response.status).toBe(403);
+    expect(await findSavedBooking('TEST-002')).not.toBeNull();
+  });
+
+  test('blocks deletes when signed out', async () => {
+    await seedBookings(2);
+
+    const response = await request(app).delete('/api/bookings/TEST-001');
+
+    expect(response.status).toBe(401);
+    expect(await findSavedBooking('TEST-001')).not.toBeNull();
+  });
+
+  test('returns 404 for a booking code that does not exist', async () => {
+    const agent = await loginAs('admin');
+
+    const response = await agent.delete('/api/bookings/NOPE-999');
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toContain('No booking found');
+  });
+});
