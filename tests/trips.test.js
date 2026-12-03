@@ -255,3 +255,61 @@ describe('GET /api/trips', () => {
             .toEqual(expectedRegions.flatMap(region => Array(4).fill(region)));
     });
 });
+
+describe('Trips API read operations', () => {
+    test('returns all known seeded trips', async () => {
+        const response = await request(app)
+            .get('/api/trips');
+        expect(response.status).toBe(200);
+        expect(response.body.trips).toHaveLength(6);
+        expect(response.body.pagination.totalItems).toBe(6);
+
+        const tripIds = response.body.trips.map(trip => trip.id);
+
+        expect(tripIds).toEqual(expect.arrayContaining([
+            'alpine-panorama',
+            'coastal-breeze',
+            'sakura-valley',
+            'gorge-explorer',
+            'winter-wetlands',
+            'romantic-gorge'
+        ]));
+
+        const alpineTrip = response.body.trips.find(
+            trip => trip.id === 'alpine-panorama'
+        );
+
+        expect(alpineTrip).toMatchObject({
+            name: 'Alpine Panorama Express',
+            region: 'central',
+            distance: 180
+        });
+    });
+
+    test('returns a known trip by its application ID', async () => {
+        const response = await request(app)
+            .get('/api/trips/alpine-panorama');
+
+        expect(response.status).toBe(200);
+
+        expect(response.body).toMatchObject({
+            id: 'alpine-panorama',
+            name: 'Alpine Panorama Express',
+            region: 'central',
+            startStation: 'nagoya',
+            endStation: 'toyama',
+            distance: 180
+        });
+    });
+    test('returns 404 when the trip does not exist', async () => {
+        const response = await request(app)
+            .get('/api/trips/nonexistent-trip');
+
+        expect(response.status).toBe(404);
+
+        expect(response.headers['content-type'])
+            .toContain('application/json');
+
+        expect(response.body.message).toBe('Trip not found');
+    });
+});
