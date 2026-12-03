@@ -1,8 +1,39 @@
+<!-- Include shared page header markup and styles -->
 <%- include('../partials/header') %>
 
 <section class="trip-admin">
     <h1>Trip Administration</h1>
+
+    <!-- PR 2: Filter trips by Region or Season and search by keyword across name/description -->
+    <form id="trip-filter-form" class="trip-filters">
+        <label for="trip-search-input">Search</label>
+        <input
+            id="trip-search-input"
+            name="search"
+            type="search"
+            maxlength="50"
+            placeholder="Search trip name or description..."
+        />
+
+        <label for="trip-region-filter">Region</label>
+        <select id="trip-region-filter" name="region">
+            <option value="">All Regions</option>
+        </select>
+
+        <label for="trip-season-filter">Season</label>
+        <select id="trip-season-filter" name="season">
+            <option value="">All Seasons</option>
+        </select>
+
+        <button type="submit">Apply Filters</button>
+        <!-- Resets all filter inputs and reloads unfiltered page 1 -->
+        <button type="button" id="trip-reset-filters-btn">Reset</button>
+    </form>
+
+    <!-- Live status area for loading, empty-result, success, or error messages -->
     <p id="trip-status-message" role="status" aria-live="polite"></p>
+
+    <!-- Container where client-side JavaScript renders the current page of trip cards -->
     <div id="trip-list" class="trip-admin-list">
         <p>Loading trips...</p>
     </div>
@@ -15,6 +46,7 @@
     </nav>
 </section>
 
+<!-- Card template cloned for each trip so values are safely inserted with textContent -->
 <template id="trip-card-template">
     <article class="trip-card" data-trip-id="">
         <h2 class="trip-name"></h2>

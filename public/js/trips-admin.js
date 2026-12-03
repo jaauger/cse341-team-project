@@ -1,26 +1,33 @@
-// Cache DOM references for the admin list, status banner, templates, and pagination
+// Cache DOM references for the list container, status banner, and HTML templates
 const tripList = document.querySelector('#trip-list');
 const statusMessage = document.querySelector('#trip-status-message');
 const cardTemplate = document.querySelector('#trip-card-template');
 const editTemplate = document.querySelector('#trip-edit-template');
 
+// Cache DOM references for PR 2 filter/search controls and PR 1 pagination controls
+const filterForm = document.querySelector('#trip-filter-form');
+const resetFiltersBtn = document.querySelector('#trip-reset-filters-btn');
 const prevPageBtn = document.querySelector('#prev-page-btn');
 const nextPageBtn = document.querySelector('#next-page-btn');
 const pageInfoEl = document.querySelector('#trip-page-info');
 
-// Tracks active page and page size (10 trips per page for PR 1)
+// Single source of truth for current pagination (10 per page) and active filters/search
 const state = {
     page: 1,
-    limit: 10
+    limit: 10,
+    search: '',
+    region: '',
+    season: ''
 };
 
-// Lookup caches for trips on the current page, stations, and schedules
+// In-memory lookup maps for the current page of trips, stations, and schedules
 let tripsById = new Map();
 let stationsById = new Map();
 let allStations = [];
 let allSchedules = [];
+let filtersPopulated = false;
 
-// Extract a readable error message from a failed API response
+// Safely extract a JSON error message from a failed fetch response
 const getErrorMessage = async (response, fallback) => {
     try {
         const data = await response.json();
@@ -30,7 +37,7 @@ const getErrorMessage = async (response, fallback) => {
     }
 };
 
-// Format a schedule object into a compact label for display and selection
+// Format a schedule object into a readable string for trip cards and edit dropdowns
 const formatScheduleLabel = (schedule) => {
     const days = Array.isArray(schedule.daysOfWeek)
         ? schedule.daysOfWeek.map((day) => day.slice(0, 3)).join(', ')
@@ -38,23 +45,29 @@ const formatScheduleLabel = (schedule) => {
     return `#${schedule.id}: ${schedule.departureTime} -> ${schedule.arrivalTime}${days ? ` (${days})` : ''}`;
 };
 
-// Resolve a station ID to its display name when available
+// Convert a station ID into its human-readable name if loaded
 const getStationName = (stationId) => {
     const station = stationsById.get(stationId);
     return station ? station.name : stationId;
 };
 
-// Return all schedules currently assigned to a given trip ID
+// Return all schedules assigned to a specific trip ID
 const getSchedulesForTrip = (tripId) => {
     return allSchedules.filter((schedule) => schedule.tripId === tripId);
 };
 
-// Fetch a single page of trips from /api/trips using page and limit query params
-const fetchTripsPage = async ({ page, limit }) => {
+// Call the shared GET /api/trips endpoint using the team's agreed query parameters
+// (page, limit, search, region, season) and read trips, pagination, and availableFilters
+const fetchTripsPage = async ({ page, limit, search, region, season }) => {
     const params = new URLSearchParams({
         page: String(page),
         limit: String(limit)
     });
+
+    // Only append optional filter/search parameters when the user has entered a value
+    if (search) params.set('search', search);
+    if (region) params.set('region', region);
+    if (season) params.set('season', season);
 
     const response = await fetch(`/api/trips?${params.toString()}`);
     if (!response.ok) {
@@ -65,8 +78,39 @@ const fetchTripsPage = async ({ page, limit }) => {
 
     return {
         trips: Array.isArray(payload.trips) ? payload.trips : [],
-        pagination: payload.pagination || null
+        pagination: payload.pagination || null,
+        availableFilters: payload.availableFilters || null
     };
+};
+
+// Populate the Region and Season dropdowns once using database values from the API
+const populateFilterDropdowns = (availableFilters) => {
+    if (filtersPopulated || !availableFilters || !filterForm) return;
+
+    const fillSelect = (selectEl, values, defaultLabel) => {
+        if (!selectEl || !Array.isArray(values)) return;
+
+        const currentValue = selectEl.value;
+        selectEl.replaceChildren();
+
+        const defaultOption = document.createElement('option');
+        defaultOption.value = '';
+        defaultOption.textContent = defaultLabel;
+        selectEl.append(defaultOption);
+
+        for (const value of values) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = value.charAt(0).toUpperCase() + value.slice(1);
+            selectEl.append(option);
+        }
+
+        selectEl.value = currentValue;
+    };
+
+    fillSelect(filterForm.elements.region, availableFilters.regions, 'All Regions');
+    fillSelect(filterForm.elements.season, availableFilters.seasons, 'All Seasons');
+    filtersPopulated = true;
 };
 
 // Update the page counter text and enable/disable Previous and Next buttons
@@ -84,11 +128,11 @@ const updatePaginationUI = (pagination) => {
     nextPageBtn.disabled = !hasNextPage;
 };
 
-// Render cards for the trips currently stored in tripsById
+// Render cards for the trips currently stored in tripsById using textContent (XSS-safe)
 const renderTrips = () => {
     if (tripsById.size === 0) {
         const emptyMsg = document.createElement('p');
-        emptyMsg.textContent = 'No trips found.';
+        emptyMsg.textContent = 'No matching trips found.';
         tripList.replaceChildren(emptyMsg);
         return;
     }
@@ -121,12 +165,13 @@ const renderTrips = () => {
     tripList.replaceChildren(fragment);
 };
 
-// Fetch the current page of trips, re-render the list, and refresh pagination UI
+// Fetch the active page/filter set from /api/trips and refresh filters, list, and pagination UI
 const loadTrips = async () => {
     statusMessage.textContent = 'Loading trips...';
     try {
-        const { trips, pagination } = await fetchTripsPage(state);
+        const { trips, pagination, availableFilters } = await fetchTripsPage(state);
         tripsById = new Map(trips.map((trip) => [trip.id, trip]));
+        populateFilterDropdowns(availableFilters);
         renderTrips();
         updatePaginationUI(pagination);
         statusMessage.textContent = '';
@@ -161,7 +206,7 @@ const populateScheduleSelect = (selectEl, tripId) => {
     }
 };
 
-// Submit inline trip edits via PUT /api/trips/:id and refresh schedules and list
+// Save inline edits via PUT /api/trips/:id, then reload schedules and the current page
 const saveTrip = async (event) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -203,7 +248,7 @@ const saveTrip = async (event) => {
 
         const updatedTrip = await response.json();
 
-        // Refresh schedules list from API so reassigned schedules display accurately
+        // Refresh schedules so reassigned schedules show accurately on cards
         const schedulesRes = await fetch('/api/schedules');
         if (schedulesRes.ok) {
             allSchedules = await schedulesRes.json();
@@ -217,7 +262,7 @@ const saveTrip = async (event) => {
     }
 };
 
-// Replace a trip card with its pre-filled inline edit form
+// Swap a trip card with its pre-filled inline edit form
 const showEditor = (card, trip) => {
     const editor = editTemplate.content.cloneNode(true);
     const form = editor.querySelector('.trip-edit-form');
@@ -242,7 +287,7 @@ const showEditor = (card, trip) => {
     form.elements.name.focus();
 };
 
-// Delete a trip via DELETE /api/trips/:id and refresh schedules and list
+// Delete a trip via DELETE /api/trips/:id and refresh schedules and current page
 const deleteTrip = async (trip) => {
     const confirmed = window.confirm(`Are you sure you want to delete "${trip.name}"?`);
     if (!confirmed) return;
@@ -270,7 +315,7 @@ const deleteTrip = async (trip) => {
     }
 };
 
-// Delegate Edit, Cancel, and Delete actions on trip cards
+// Use event delegation on #trip-list so Edit, Cancel, and Delete work across page re-renders
 tripList.addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
@@ -308,7 +353,31 @@ if (nextPageBtn) {
     });
 }
 
-// Load supporting station and schedule data first, then load the first page of trips
+// PR 2: Apply keyword search, Region, and Season filters and reset pagination to page 1
+if (filterForm) {
+    filterForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        state.search = filterForm.elements.search.value.trim();
+        state.region = filterForm.elements.region.value.trim();
+        state.season = filterForm.elements.season.value.trim();
+        state.page = 1;
+        loadTrips();
+    });
+}
+
+// PR 2: Clear filter inputs and reload unfiltered results from page 1
+if (resetFiltersBtn && filterForm) {
+    resetFiltersBtn.addEventListener('click', () => {
+        filterForm.reset();
+        state.search = '';
+        state.region = '';
+        state.season = '';
+        state.page = 1;
+        loadTrips();
+    });
+}
+
+// Load supporting station and schedule data first, then fetch the first page of trips
 const initTripAdmin = async () => {
     try {
         const [stationsRes, schedulesRes] = await Promise.all([
