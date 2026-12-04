@@ -136,6 +136,66 @@ describe('GET /api/users - Authentication and authorization', () => {
     });
 });
 
+describe('GET /api/users/:id - Authentication and authorization', () => {
+    test('rejects unauthenticated requests', async () => {
+        const user = await seedUser({ username: 'customer-one' });
+
+        const response = await request(app)
+            .get(`/api/users/${user._id}`);
+
+        expect(response.status).toBe(401);
+    });
+
+    test('allows administrators to retrieve any user without private fields', async () => {
+        const { agent } = await loginAs('admin');
+        const user = await seedUser({
+            username: 'customer-one',
+            displayName: 'Customer One'
+        });
+
+        const response = await agent
+            .get(`/api/users/${user._id}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({
+            id: user._id.toString(),
+            displayName: 'Customer One',
+            username: 'customer-one',
+            email: 'customer-one@example.com',
+            role: 'customer'
+        });
+    });
+
+    test('allows customers to retrieve only their own public account', async () => {
+        const { agent, user } = await loginAs('customer');
+
+        const response = await agent
+            .get(`/api/users/${user._id}`);
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({
+            id: user._id.toString(),
+            displayName: user.displayName,
+            username: user.username,
+            email: user.email,
+            role: 'customer'
+        });
+    });
+
+    test('returns not found when a customer requests another user', async () => {
+        const { agent } = await loginAs('customer');
+        const otherUser = await seedUser({
+            username: 'another-customer'
+        });
+
+        const response = await agent
+            .get(`/api/users/${otherUser._id}`);
+
+        expect(response.status).toBe(404);
+        expect(response.body.message).toBe('User not found.');
+    });
+});
+
 describe('User management mutation authorization', () => {
     test('rejects unauthenticated role updates', async () => {
         const user = await seedUser({ username: 'customer-one' });
