@@ -102,6 +102,22 @@
                 </div>
             </dl>
 
+            <% if (!isAdmin) { %>
+                <form class="user-display-name-form"
+                      data-action="update-display-name">
+                    <label for="user-display-name">
+                        Display name
+                        <input
+                            type="text"
+                            id="user-display-name"
+                            data-field="display-name-input"
+                            autocomplete="name"
+                            required>
+                    </label>
+                    <button type="submit">Save display name</button>
+                </form>
+            <% } %>
+
             <div class="user-actions" data-field="actions" hidden>
                 <label>
                     Role

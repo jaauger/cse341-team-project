@@ -72,7 +72,9 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         listEl.querySelectorAll(
-            '[data-field="role-select"], [data-action="delete"]'
+            '[data-field="role-select"], [data-action="delete"], ' +
+            '[data-field="display-name-input"], ' +
+            '[data-action="update-display-name"] button'
         ).forEach((control) => {
             control.disabled = isBusy;
         });
@@ -113,6 +115,86 @@ document.addEventListener('DOMContentLoaded', () => {
 
             card.querySelector('[data-field="email"]').textContent =
                 user.email ?? '';
+
+            if (!isAdmin) {
+                const displayNameForm = card.querySelector(
+                    '[data-action="update-display-name"]'
+                );
+                const displayNameInput = card.querySelector(
+                    '[data-field="display-name-input"]'
+                );
+                const displayNameEl = card.querySelector(
+                    '[data-field="display-name"]'
+                );
+
+                displayNameInput.value = user.displayName ?? '';
+
+                displayNameForm.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+
+                    if (isMutating || activeRequest) {
+                        return;
+                    }
+
+                    const displayName = displayNameInput.value.trim();
+
+                    if (!displayName) {
+                        errorEl.hidden = false;
+                        errorEl.textContent =
+                            'Enter a display name before saving.';
+                        displayNameInput.focus();
+                        return;
+                    }
+
+                    setMutating(true);
+                    errorEl.hidden = true;
+                    successEl.hidden = true;
+
+                    try {
+                        const updateResponse = await fetch(
+                            `/api/users/${user.id}`,
+                            {
+                                method: 'PUT',
+                                credentials: 'same-origin',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({ displayName })
+                            }
+                        );
+
+                        if (!updateResponse.ok) {
+                            throw new Error(
+                                `Failed to update display name (${updateResponse.status})`
+                            );
+                        }
+
+                        const updatedUser = await updateResponse.json();
+
+                        if (typeof updatedUser?.displayName !== 'string') {
+                            throw new Error(
+                                'Updated user response did not include a display name'
+                            );
+                        }
+
+                        user.displayName = updatedUser.displayName;
+                        displayNameEl.textContent = updatedUser.displayName;
+                        displayNameInput.value = updatedUser.displayName;
+                        showSuccess('Your display name was updated.');
+                    } catch (updateError) {
+                        console.error(
+                            'Error updating display name:',
+                            updateError
+                        );
+
+                        errorEl.hidden = false;
+                        errorEl.textContent =
+                            'Unable to update your display name. Please try again.';
+                    } finally {
+                        setMutating(false);
+                    }
+                });
+            }
 
             if (isAdmin) {
                 const actionsEl = card.querySelector('[data-field="actions"]');

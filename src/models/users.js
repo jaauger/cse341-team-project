@@ -48,6 +48,14 @@ const updateUserRole = async (id, roleName) => {
     ).populate('role');
 };
 
+const updateUserDisplayName = async (id, displayName) => {
+    return await User.findByIdAndUpdate(
+        id,
+        { displayName },
+        { returnDocument: 'after', runValidators: true }
+    ).populate('role');
+};
+
 const deleteUser = async (id) => {
     return await User.findByIdAndDelete(id);
 };
@@ -63,6 +71,6 @@ const verifyPassword = async (password, passwordHash) => {
 
 export { createUser, findUserByEmail,
          getUsers, getPaginatedUsers, countUsers,
-         getUserById, updateUserRole, deleteUser,
+         getUserById, updateUserRole, updateUserDisplayName, deleteUser,
          hashPassword, verifyPassword
  };
