@@ -1,7 +1,12 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
-import { createUser, hashPassword } from '../src/models/users.js';
+import {
+    createUser,
+    hashPassword,
+    verifyPassword
+} from '../src/models/users.js';
+import User from '../src/models/schemas/users.js';
 import Role from '../src/models/schemas/roles.js';
 
 const TEST_PASSWORD = 'TestPassword123!';
@@ -49,6 +54,130 @@ const loginAs = async (roleName, username = roleName) => {
 
     return { agent, user };
 };
+
+describe('POST /api/auth/register - User creation', () => {
+    test('registers a customer and stores a hashed password', async () => {
+        const response = await request(app)
+            .post('/api/auth/register')
+            .send({
+                displayName: 'New Customer',
+                username: 'new-customer',
+                email: 'new-customer@example.com',
+                password: TEST_PASSWORD
+            });
+
+        expect(response.status).toBe(201);
+        expect(response.body.message).toBe('Registration successful.');
+        expect(response.body.user).toMatchObject({
+            displayName: 'New Customer',
+            username: 'new-customer',
+            email: 'new-customer@example.com',
+            role: 'customer'
+        });
+        expect(Object.keys(response.body.user).sort()).toEqual([
+            'displayName',
+            'email',
+            'id',
+            'role',
+            'username'
+        ]);
+        expect(response.body.user).not.toHaveProperty('password');
+        expect(response.body.user).not.toHaveProperty('passwordHash');
+
+        const storedUser = await User.findOne({
+            username: 'new-customer'
+        });
+        const customerRole = await Role.findOne({ name: 'customer' });
+
+        expect(storedUser).not.toBeNull();
+        expect(response.body.user.id).toBe(storedUser._id.toString());
+        expect(storedUser.displayName).toBe('New Customer');
+        expect(storedUser.email).toBe('new-customer@example.com');
+        expect(storedUser.role.toString())
+            .toBe(customerRole._id.toString());
+        expect(storedUser.passwordHash).not.toBe(TEST_PASSWORD);
+        expect(await verifyPassword(
+            TEST_PASSWORD,
+            storedUser.passwordHash
+        )).toBe(true);
+    });
+
+    test.each([
+        [
+            'display name',
+            {
+                username: 'new-customer',
+                email: 'new-customer@example.com',
+                password: TEST_PASSWORD
+            }
+        ],
+        [
+            'username',
+            {
+                displayName: 'New Customer',
+                email: 'new-customer@example.com',
+                password: TEST_PASSWORD
+            }
+        ],
+        [
+            'email',
+            {
+                displayName: 'New Customer',
+                username: 'new-customer',
+                password: TEST_PASSWORD
+            }
+        ],
+        [
+            'a password shorter than eight characters',
+            {
+                displayName: 'New Customer',
+                username: 'new-customer',
+                email: 'new-customer@example.com',
+                password: 'short'
+            }
+        ]
+    ])('rejects registration with missing or invalid %s', async (_case, body) => {
+        const response = await request(app)
+            .post('/api/auth/register')
+            .send(body);
+
+        expect(response.status).toBe(400);
+        expect(await User.countDocuments()).toBe(0);
+    });
+
+    test.each([
+        [
+            'email',
+            {
+                username: 'another-customer',
+                email: 'existing-customer@example.com'
+            }
+        ],
+        [
+            'username',
+            {
+                username: 'existing-customer',
+                email: 'another-customer@example.com'
+            }
+        ]
+    ])('rejects registration with an existing %s', async (_field, values) => {
+        await seedUser({
+            username: 'existing-customer',
+            email: 'existing-customer@example.com'
+        });
+
+        const response = await request(app)
+            .post('/api/auth/register')
+            .send({
+                displayName: 'Duplicate Customer',
+                password: TEST_PASSWORD,
+                ...values
+            });
+
+        expect(response.status).toBe(409);
+        expect(await User.countDocuments()).toBe(1);
+    });
+});
 
 describe('GET /api/users - Authentication and authorization', () => {
     test('rejects unauthenticated requests', async () => {
@@ -260,6 +389,79 @@ describe('User management mutation authorization', () => {
             .delete(`/api/users/${otherUser._id}`);
 
         expect(response.status).toBe(403);
+    });
+});
+
+describe('PUT /api/users/:id - Customer display name updates', () => {
+    test('allows a customer to update and persist their own display name', async () => {
+        const { agent, user } = await loginAs('customer');
+
+        const response = await agent
+            .put(`/api/users/${user._id}`)
+            .send({ displayName: '  Updated Customer  ' });
+
+        expect(response.status).toBe(200);
+        expect(response.body).toEqual({
+            id: user._id.toString(),
+            displayName: 'Updated Customer',
+            username: user.username,
+            email: user.email,
+            role: 'customer'
+        });
+
+        const storedUser = await User.findById(user._id);
+        expect(storedUser.displayName).toBe('Updated Customer');
+    });
+
+    test('prevents a customer from changing another user display name', async () => {
+        const { agent } = await loginAs('customer');
+        const otherUser = await seedUser({
+            username: 'another-customer',
+            displayName: 'Original Name'
+        });
+
+        const response = await agent
+            .put(`/api/users/${otherUser._id}`)
+            .send({ displayName: 'Attempted Change' });
+
+        expect(response.status).toBe(403);
+
+        const unchangedUser = await User.findById(otherUser._id);
+        expect(unchangedUser.displayName).toBe('Original Name');
+    });
+
+    test('prevents a customer from changing fields other than display name', async () => {
+        const { agent, user } = await loginAs('customer');
+
+        const response = await agent
+            .put(`/api/users/${user._id}`)
+            .send({
+                displayName: 'Attempted Change',
+                username: 'changed-username',
+                email: 'changed-email@example.com',
+                role: 'admin'
+            });
+
+        expect(response.status).toBe(403);
+
+        const unchangedUser = await User.findById(user._id);
+        expect(unchangedUser.displayName).toBe(user.displayName);
+        expect(unchangedUser.username).toBe(user.username);
+        expect(unchangedUser.email).toBe(user.email);
+        expect(unchangedUser.role.toString()).toBe(user.role.toString());
+    });
+
+    test('rejects an empty display name without changing the user', async () => {
+        const { agent, user } = await loginAs('customer');
+
+        const response = await agent
+            .put(`/api/users/${user._id}`)
+            .send({ displayName: '   ' });
+
+        expect(response.status).toBe(400);
+
+        const unchangedUser = await User.findById(user._id);
+        expect(unchangedUser.displayName).toBe(user.displayName);
     });
 });
 
