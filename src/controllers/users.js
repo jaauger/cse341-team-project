@@ -1,7 +1,9 @@
 import {
     getPaginatedUsers as findPaginatedUsers,
     countUsers as countAllUsers,
+    getUserById as findUserById,
     updateUserRole as changeUserRole,
+    updateUserDisplayName as changeUserDisplayName,
     deleteUser as removeUser
 } from '../models/users.js';
 import Role from '../models/schemas/roles.js';
@@ -172,19 +174,17 @@ const getUsers = async (req, res) => {
     }
 };
 
-const updateUserRole = async (req, res) => {
-    const roleName = req.body?.role;
-
-    if (!['customer', 'admin'].includes(roleName)) {
-        return res.status(400).json({
-            message: 'Role must be customer or admin.'
-        });
-    }
-
+const getUser = async (req, res) => {
     try {
-        const user = await changeUserRole(req.params.id, roleName);
+        const user = await findUserById(req.params.id);
 
-        if (!user) {
+        if (
+            !user ||
+            (
+                req.user.role !== 'admin' &&
+                user._id.toString() !== req.user.id
+            )
+        ) {
             return res.status(404).json({
                 message: 'User not found.'
             });
@@ -198,10 +198,92 @@ const updateUserRole = async (req, res) => {
             });
         }
 
-        console.error('Error updating user role:', error);
+        console.error('Error fetching user:', error);
 
         return res.status(500).json({
-            message: 'Unable to update user role.'
+            message: 'Unable to fetch user.'
+        });
+    }
+};
+
+const updateUser = async (req, res) => {
+    const isAdmin = req.user.role === 'admin';
+    let update;
+
+    if (isAdmin) {
+        const roleName = req.body?.role;
+
+        if (!['customer', 'admin'].includes(roleName)) {
+            return res.status(400).json({
+                message: 'Role must be customer or admin.'
+            });
+        }
+
+        update = () => changeUserRole(req.params.id, roleName);
+    } else {
+        if (req.params.id !== req.user.id) {
+            return res.status(403).json({
+                message: 'Access denied. Insufficient permissions.'
+            });
+        }
+
+        const body = req.body;
+
+        if (
+            !body ||
+            typeof body !== 'object' ||
+            Array.isArray(body)
+        ) {
+            return res.status(400).json({
+                message: 'A non-empty display name is required.'
+            });
+        }
+
+        if (Object.keys(body).some((field) => field !== 'displayName')) {
+            return res.status(403).json({
+                message: 'Access denied. Insufficient permissions.'
+            });
+        }
+
+        if (
+            Object.keys(body).length !== 1 ||
+            typeof body.displayName !== 'string' ||
+            !body.displayName.trim()
+        ) {
+            return res.status(400).json({
+                message: 'A non-empty display name is required.'
+            });
+        }
+
+        const displayName = body.displayName.trim();
+        update = () => changeUserDisplayName(req.params.id, displayName);
+    }
+
+    try {
+        const user = await update();
+
+        if (!user) {
+            return res.status(404).json({
+                message: 'User not found.'
+            });
+        }
+
+        if (!isAdmin) {
+            req.session.user.displayName = user.displayName;
+        }
+
+        return res.status(200).json(toPublicUser(user));
+    } catch (error) {
+        if (error.name === 'CastError') {
+            return res.status(404).json({
+                message: 'User not found.'
+            });
+        }
+
+        console.error('Error updating user:', error);
+
+        return res.status(500).json({
+            message: 'Unable to update user.'
         });
     }
 };
@@ -239,4 +321,4 @@ const getUsersPage = (req, res) => {
     });
 };
 
-export { getUsers, updateUserRole, deleteUser, getUsersPage };
+export { getUsers, getUser, updateUser, deleteUser, getUsersPage };

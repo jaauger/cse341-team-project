@@ -219,6 +219,69 @@
         }
     }
 
+    .user-display-name-form {
+        display: flex;
+        align-items: flex-end;
+        gap: var(--space-md);
+        margin-top: var(--space-md);
+        padding-top: var(--space-md);
+        border-top: 1px solid var(--clr-border);
+
+        label {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            gap: var(--space-xs);
+            color: var(--clr-text-secondary);
+            font-size: var(--font-size-sm);
+        }
+
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            min-height: 42px;
+            padding: var(--space-sm) var(--space-md);
+            border: 1px solid var(--clr-primary-light);
+            border-radius: var(--radius-sm);
+            background-color: var(--clr-surface);
+            color: var(--clr-text-primary);
+            font: inherit;
+
+            &:focus {
+                outline: 2px solid var(--clr-primary);
+                outline-offset: 1px;
+            }
+
+            &:disabled {
+                cursor: not-allowed;
+                opacity: 0.6;
+            }
+        }
+
+        button {
+            min-height: 42px;
+            padding: var(--space-sm) var(--space-md);
+            border: 1px solid var(--clr-primary);
+            border-radius: var(--radius-sm);
+            background-color: var(--clr-primary);
+            color: var(--clr-surface);
+            font: inherit;
+            font-size: var(--font-size-sm);
+            font-weight: 600;
+            cursor: pointer;
+
+            &:hover,
+            &:focus-visible {
+                filter: brightness(0.9);
+            }
+
+            &:disabled {
+                cursor: not-allowed;
+                opacity: 0.6;
+            }
+        }
+    }
+
     .user-actions {
         display: flex;
         align-items: end;
@@ -304,6 +367,11 @@
         }
 
         .user-actions {
+            align-items: stretch;
+            flex-direction: column;
+        }
+
+        .user-display-name-form {
             align-items: stretch;
             flex-direction: column;
         }

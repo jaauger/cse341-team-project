@@ -30,7 +30,8 @@ import {
 
 import {
     getUsers,
-    updateUserRole,
+    getUser,
+    updateUser,
     deleteUser
 } from '../controllers/users.js';
 
@@ -1262,9 +1263,62 @@ router.get('/users', requireApiLogin, getUsers);
 /**
  * @openapi
  * /users/{id}:
+ *   get:
+ *     summary: Get a user by ID
+ *     description: >
+ *       Administrators can retrieve any user. Other authenticated users can
+ *       retrieve only their own account. Returns only public user fields.
+ *       Requests for another user's account return 404.
+ *     tags:
+ *       - Users
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The unique user ID.
+ *     responses:
+ *       '200':
+ *         description: The requested public user record.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 id:
+ *                   type: string
+ *                 displayName:
+ *                   type: string
+ *                 username:
+ *                   type: string
+ *                 email:
+ *                   type: string
+ *                 role:
+ *                   type: string
+ *                   nullable: true
+ *                   enum:
+ *                     - customer
+ *                     - admin
+ *       '401':
+ *         description: Authentication is required.
+ *       '404':
+ *         description: The user does not exist or is not visible to the requester.
+ *       '500':
+ *         description: Internal server error.
+ */
+router.get('/users/:id', requireApiLogin, getUser);
+
+/**
+ * @openapi
+ * /users/{id}:
  *   put:
- *     summary: Update a user's role
- *     description: Allows an authenticated administrator to change only a user's role.
+ *     summary: Update a user's role or own display name
+ *     description: >
+ *       Administrators can change a user's role. Customers can change only
+ *       their own display name and cannot update another user's account.
  *     tags:
  *       - Users
  *     security:
@@ -1281,18 +1335,26 @@ router.get('/users', requireApiLogin, getUsers);
  *       content:
  *         application/json:
  *           schema:
- *             type: object
- *             required:
- *               - role
- *             properties:
- *               role:
- *                 type: string
- *                 enum:
- *                   - customer
- *                   - admin
+ *             oneOf:
+ *               - type: object
+ *                 required:
+ *                   - role
+ *                 properties:
+ *                   role:
+ *                     type: string
+ *                     enum:
+ *                       - customer
+ *                       - admin
+ *               - type: object
+ *                 required:
+ *                   - displayName
+ *                 properties:
+ *                   displayName:
+ *                     type: string
+ *                     minLength: 1
  *     responses:
  *       '200':
- *         description: User role updated successfully.
+ *         description: User updated successfully. Returns only public user fields.
  *         content:
  *           application/json:
  *             schema:
@@ -1312,17 +1374,17 @@ router.get('/users', requireApiLogin, getUsers);
  *                     - customer
  *                     - admin
  *       '400':
- *         description: The role is missing or invalid.
+ *         description: The role or display name is missing or invalid.
  *       '401':
  *         description: Authentication is required.
  *       '403':
- *         description: Administrator authorization is required.
+ *         description: The requester cannot update the specified account.
  *       '404':
  *         description: The user was not found.
  *       '500':
  *         description: Internal server error.
  */
-router.put('/users/:id', requireApiRole('admin'), updateUserRole);
+router.put('/users/:id', requireApiLogin, updateUser);
 
 /**
  * @openapi
