@@ -24,6 +24,7 @@ import { getAllStations, getStationById } from '../controllers/stations.js';
 
 import {
     getAllBookings,
+    getOneBooking,
     updateBooking,
     deleteBooking
 } from '../controllers/bookings.js';
@@ -934,9 +935,45 @@ router.get('/stations/:id', getStationById);
 // Bookings API
 router.get('/bookings', requireApiLogin, getAllBookings);
 
+/*
+ * PLAIN ENGLISH: GET /api/bookings/:id shows one booking.
+ * LOGIC: requireApiLogin runs first (not logged in → 401). Then
+ *   getOneBooking finds the booking (404), checks admin or passenger
+ *   (403), and sends it back (200).
+ * WHY WE NEED IT: W06 Task 1 tests "the endpoint that returns one booking."
+ * LEARNING GAP: '/bookings' and '/bookings/:id' are two different routes.
+ *   The :id part is a placeholder, so /bookings/TEST-001 puts "TEST-001"
+ *   into req.params.id.
+ * DATA COMES FROM: getOneBooking in src/controllers/bookings.js.
+ */
+router.get('/bookings/:id', requireApiLogin, getOneBooking);
+
 /**
  * @openapi
  * /bookings/{id}:
+ *   get:
+ *     summary: Get one booking
+ *     description: Requires login. Admins can see any booking. Other users can see only bookings where they are a passenger (capital letters in emails do not matter).
+ *     tags:
+ *       - Bookings
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The booking confirmation code, like JRSLI8WAK6.
+ *     responses:
+ *       200:
+ *         description: The booking was found and the user is allowed to see it.
+ *       401:
+ *         description: Not logged in.
+ *       403:
+ *         description: Logged in, but not an admin and not a passenger on this booking.
+ *       404:
+ *         description: No booking has this code.
+ *       500:
+ *         description: Server error while fetching the booking.
  *   put:
  *     summary: Update a booking
  *     description: Requires login. Admins can update any booking. Other users can update only bookings where they are a passenger. Only ticketClass, selectedDay, and passengers can be changed.

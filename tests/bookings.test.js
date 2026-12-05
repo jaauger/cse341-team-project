@@ -1482,3 +1482,101 @@ describe('DELETE /api/bookings/:id deleting bookings', () => {
     expect(response.body.error).toContain('No booking found');
   });
 });
+
+// W06 Task 1: Bookings read tests (the list and one booking).
+// PLAIN ENGLISH: Checks who can read bookings: admins see everything,
+//   customers see only bookings where they are a passenger.
+// WHY: The assignment asks us to prove the difference between
+//   administrator access and standard-user access.
+// SAFE SETUP: These tests only read data. Each test adds its own bookings
+//   with seedBookings() (TEST-001 to TEST-012) in the temporary database,
+//   so no test depends on another test.
+describe('GET /api/bookings read access by role', () => {
+  test('an administrator sees every booking while a customer sees only their own', async () => {
+    await seedBookings();
+
+    const adminAgent = await loginAs('admin');
+    const customerAgent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    const adminResponse = await adminAgent.get('/api/bookings?limit=50');
+    const customerResponse = await customerAgent.get('/api/bookings?limit=50');
+
+    expect(adminResponse.status).toBe(200);
+    expect(adminResponse.body.bookings).toHaveLength(12);
+    expect(adminResponse.body.pagination.totalItems).toBe(12);
+
+    expect(customerResponse.status).toBe(200);
+    expect(customerResponse.body.bookings).toHaveLength(6);
+    expect(customerResponse.body.pagination.totalItems).toBe(6);
+    expect(customerResponse.body.bookings.every(booking =>
+      booking.passengers.some(passenger => passenger.email === CUSTOMER_EMAIL)
+    )).toBe(true);
+  });
+});
+
+// In seedBookings(), TEST-001 belongs to the customer and TEST-002
+// belongs to someone else (other@example.com).
+describe('GET /api/bookings/:id reading one booking', () => {
+  test('rejects unauthenticated requests', async () => {
+    await seedBookings();
+
+    const response = await request(app).get('/api/bookings/TEST-001');
+
+    expect(response.status).toBe(401);
+  });
+
+  test('lets an administrator read any booking with its important fields', async () => {
+    const agent = await loginAs('admin');
+
+    await seedBookings();
+
+    const response = await agent.get('/api/bookings/TEST-002');
+
+    expect(response.status).toBe(200);
+    expect(response.body.id).toBe('TEST-002');
+    expect(response.body.ticketClass).toBe('standard');
+    expect(response.body.selectedDay).toBe('monday');
+    expect(response.body.passengers[0].email).toBe(OTHER_EMAIL);
+  });
+
+  test('lets a customer read a booking where they are a passenger', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    await seedBookings();
+
+    const response = await agent.get('/api/bookings/TEST-001');
+
+    expect(response.status).toBe(200);
+    expect(response.body.id).toBe('TEST-001');
+    expect(response.body.passengers[0].email).toBe(CUSTOMER_EMAIL);
+  });
+
+  test('returns 403 when a customer asks for someone else\'s booking', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    await seedBookings();
+
+    const response = await agent.get('/api/bookings/TEST-002');
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toContain('only view bookings');
+    expect(response.body.passengers).toBeUndefined();
+  });
+
+  test('returns 404 for a booking code that does not exist', async () => {
+    const agent = await loginAs('admin');
+
+    const response = await agent.get('/api/bookings/NOPE-999');
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toContain('No booking found');
+  });
+
+  test('returns 404 before checking ownership when a customer asks for a missing booking', async () => {
+    const agent = await loginAs('customer', CUSTOMER_EMAIL);
+
+    const response = await agent.get('/api/bookings/NOPE-999');
+
+    expect(response.status).toBe(404);
+  });
+});

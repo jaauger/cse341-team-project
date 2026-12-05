@@ -533,6 +533,47 @@ export async function getAllBookings(req, res) {
 }
 
 /*
+ * PLAIN ENGLISH: Show one booking (GET /api/bookings/:id).
+ * LOGIC: In this order:
+ *   1. Find the booking by its code. None found → 404.
+ *   2. Check the user is an admin or a passenger. Not allowed → 403.
+ *   3. Send back the booking → 200.
+ * WHY WE NEED IT: W06 Task 1 (read tests) asks us to test "the endpoint
+ *   that returns one booking," and there was no such route yet.
+ * LEARNING GAP: Reading uses the same "admin or passenger" rule as editing
+ *   and deleting (canChangeBooking), so the rule lives in one place. A
+ *   normal user who asks for someone else's booking gets 403, not the
+ *   booking. We check "does it exist?" first (404), then "allowed?" (403),
+ *   the same order as updateBooking and deleteBooking.
+ * DATA COMES FROM: req.params.id (the code in the URL), req.user (the login
+ *   session), and the "bookings" collection through getBookingById.
+ */
+export async function getOneBooking(req, res) {
+  try {
+    const { id } = req.params;
+    const existing = await getBookingById(id);
+
+    if (existing === null) {
+      return res.status(404).json({ error: `No booking found with id ${id}.` });
+    }
+
+    const allowed = await canChangeBooking(req.user, existing);
+
+    if (allowed === false) {
+      return res.status(403).json({
+        error: "You can only view bookings where you are a passenger.",
+      });
+    }
+
+    return res.status(200).json(existing);
+  } catch (error) {
+    console.error("Error fetching booking:", error);
+
+    return res.status(500).json({ error: "Failed to fetch booking" });
+  }
+}
+
+/*
  * PLAIN ENGLISH: Edit one booking (PUT /api/bookings/:id).
  * LOGIC: In this order:
  *   1. Find the booking by its code. None found → 404.
