@@ -17,7 +17,8 @@ import {
     getAllTrips,
     getTripById,
     updateTrip,
-    deleteTrip
+    deleteTrip,
+    createTrip
 } from '../controllers/trips.js';
 
 import { getAllStations, getStationById } from '../controllers/stations.js';
@@ -593,6 +594,97 @@ router.get('/schedules', getAllSchedules);
  *         description: Internal server error.
  */
 router.get('/trips', getAllTrips);
+
+
+/**
+ * @openapi
+ * /trips:
+ *   post:
+ *     summary: Create a trip (Admin only)
+ *     description: Creates a trip with a server-generated ID. Requires an authenticated administrator session. Both stations must exist.
+ *     tags:
+ *       - Trips
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - name
+ *               - startStation
+ *               - endStation
+ *               - region
+ *               - duration
+ *               - distance
+ *               - operatingMonths
+ *               - imageUrl
+ *             properties:
+ *               name:
+ *                 type: string
+ *                 example: Automated Test Express
+ *               startStation:
+ *                 type: string
+ *                 example: nagoya
+ *               endStation:
+ *                 type: string
+ *                 example: toyama
+ *               region:
+ *                 type: string
+ *                 example: central
+ *               duration:
+ *                 type: string
+ *                 example: 3 hours
+ *               distance:
+ *                 type: number
+ *                 minimum: 0
+ *                 exclusiveMinimum: true
+ *                 example: 150
+ *               operatingMonths:
+ *                 type: array
+ *                 minItems: 1
+ *                 items:
+ *                   type: integer
+ *                   minimum: 1
+ *                   maximum: 12
+ *                 example: [4, 5, 6]
+ *               imageUrl:
+ *                 type: string
+ *                 example: /images/routes/alpine-panorama.png
+ *               bestSeason:
+ *                 type: string
+ *                 example: spring
+ *               description:
+ *                 type: string
+ *               highlights:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *     responses:
+ *       '201':
+ *         description: Trip created successfully with a server-generated ID.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 id:
+ *                   type: string
+ *                   format: uuid
+ *                 name:
+ *                   type: string
+ *                 distance:
+ *                   type: number
+ *       '400':
+ *         description: Missing or invalid trip fields.
+ *       '401':
+ *         description: Authentication required.
+ *       '403':
+ *         description: Forbidden - admin role required.
+ *       '500':
+ *         description: Internal server error.
+ */
+router.post('/trips', requireApiRole('admin'), createTrip);
 
 /**
  * @openapi

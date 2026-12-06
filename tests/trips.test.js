@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import request from 'supertest';
 import app from '../app.js';
 import { getDb } from '../src/db/connect.js';
+import { createUser, hashPassword } from '../src/models/users.js';
+import Role from '../src/models/schemas/roles.js';
 
 async function seedTrips() {
     const db = getDb();
@@ -311,5 +313,323 @@ describe('Trips API read operations', () => {
             .toContain('application/json');
 
         expect(response.body.message).toBe('Trip not found');
+    });
+});
+
+const TEST_PASSWORD = 'TripTestPassword123!';
+
+async function loginAs(roleName) {
+    const db = getDb();
+
+    if (db.databaseName !== 'kizuna-rail-test') {
+        throw new Error('Test database required.');
+    }
+
+    const role = await Role.findOne({ name: roleName });
+
+    expect(role).not.toBeNull();
+
+    const email = `trip.${roleName}@example.com`;
+    const passwordHash = await hashPassword(TEST_PASSWORD);
+
+    await createUser({
+        displayName: `Trip Test ${roleName}`,
+        username: email,
+        email,
+        passwordHash,
+        role: role._id
+    });
+
+    const agent = request.agent(app);
+
+    const response = await agent
+        .post('/api/auth/login')
+        .send({
+            email,
+            password: TEST_PASSWORD
+        });
+
+    expect(response.status).toBe(200);
+    expect(response.body.user.role).toBe(roleName);
+
+    return agent;
+}
+
+const UPDATE_TRIP_PAYLOAD = {
+    name: 'Alpine Panorama Express',
+    startStation: 'nagoya',
+    endStation: 'toyama',
+    region: 'central',
+    duration: '4.5 hours',
+    distance: 200
+};
+
+async function findSavedTrip(id) {
+    return getDb().collection('trips').findOne({ id });
+}
+
+describe('PUT /api/trips/:id', () => {
+    test('allows an administrator to update a trip', async () => {
+        const agent = await loginAs('admin');
+
+        const original = await findSavedTrip('alpine-panorama');
+        expect(original.distance).toBe(180);
+
+        const response = await agent
+            .put('/api/trips/alpine-panorama')
+            .send(UPDATE_TRIP_PAYLOAD);
+
+        expect(response.status).toBe(200);
+        expect(response.body.distance).toBe(200);
+
+        const saved = await findSavedTrip('alpine-panorama');
+
+        expect(saved.distance).toBe(200);
+    });
+
+    test.each([
+        ['missing name', { name: '' }, 'Missing required trip fields.'],
+        ['negative distance', { distance: -1 }, 'Distance must be a positive number.']
+    ])('rejects an update with %s', async (_label, changes, message) => {
+        const agent = await loginAs('admin');
+        const original = await findSavedTrip('alpine-panorama');
+
+        const response = await agent
+            .put('/api/trips/alpine-panorama')
+            .send({ ...UPDATE_TRIP_PAYLOAD, ...changes });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(message);
+
+        const saved = await findSavedTrip('alpine-panorama');
+
+        expect(saved).toEqual(original);
+    });
+
+    test('returns 404 when updating a nonexistent trip', async () => {
+        const agent = await loginAs('admin');
+
+        const response = await agent
+            .put('/api/trips/nonexistent-trip')
+            .send(UPDATE_TRIP_PAYLOAD);
+
+        expect(response.status).toBe(404);
+        expect(response.body.message).toBe('Trip not found.');
+
+        expect(await findSavedTrip('nonexistent-trip')).toBeNull();
+    });
+
+    test.each([
+        ['signed-out visitor', null, 401],
+        ['customer', 'customer', 403]
+    ])('blocks updates by a %s', async (_label, role, status) => {
+        const client = role
+            ? await loginAs(role)
+            : request(app);
+
+        const original = await findSavedTrip('alpine-panorama');
+
+        const response = await client
+            .put('/api/trips/alpine-panorama')
+            .send(UPDATE_TRIP_PAYLOAD);
+
+        expect(response.status).toBe(status);
+
+        const saved = await findSavedTrip('alpine-panorama');
+
+        expect(saved).toEqual(original);
+    });
+});
+
+describe('DELETE /api/trips/:id', () => {
+    beforeEach(() => {
+        expect(getDb().databaseName).toBe('kizuna-rail-test');
+    });
+
+    test('allows an administrator to delete a trip', async () => {
+        const agent = await loginAs('admin');
+        const tripId = 'alpine-panorama';
+
+        const original = await findSavedTrip(tripId);
+        expect(original).not.toBeNull();
+
+        const schedules = await getDb()
+            .collection('schedules')
+            .find({ tripId })
+            .toArray();
+
+        expect(schedules.length).toBeGreaterThan(0);
+
+        const scheduleIds = schedules.map(schedule => schedule.id);
+
+        const response = await agent
+            .delete(`/api/trips/${tripId}`);
+
+        expect(response.status).toBe(204);
+        expect(response.text).toBe('');
+
+        expect(await findSavedTrip(tripId)).toBeNull();
+
+        const unassignedCount = await getDb()
+            .collection('schedules')
+            .countDocuments({
+                id: { $in: scheduleIds },
+                tripId: 'unassigned'
+            });
+
+        expect(unassignedCount).toBe(scheduleIds.length);
+    });
+
+    test('returns 404 when deleting a nonexistent trip', async () => {
+        const agent = await loginAs('admin');
+
+        const response = await agent
+            .delete('/api/trips/nonexistent-trip');
+
+        expect(response.status).toBe(404);
+        expect(response.body.message).toBe('Trip not found.');
+
+        expect(await findSavedTrip('nonexistent-trip')).toBeNull();
+    });
+
+    test.each([
+        ['signed-out visitor', null, 401],
+        ['customer', 'customer', 403]
+    ])('blocks deletion by a %s', async (_label, role, status) => {
+        const client = role
+            ? await loginAs(role)
+            : request(app);
+
+        const original = await findSavedTrip('alpine-panorama');
+        expect(original).not.toBeNull();
+
+        const response = await client
+            .delete('/api/trips/alpine-panorama');
+
+        expect(response.status).toBe(status);
+
+        const saved = await findSavedTrip('alpine-panorama');
+
+        expect(saved).toEqual(original);
+    });
+});
+
+const CREATE_TRIP_PAYLOAD = {
+    name: 'Automated Test Express',
+    startStation: 'nagoya',
+    endStation: 'toyama',
+    region: 'central',
+    duration: '3 hours',
+    distance: 150,
+    operatingMonths: [4, 5, 6],
+    imageUrl: '/images/routes/alpine-panorama.png',
+    bestSeason: 'spring',
+    description: 'A trip created during automated testing.',
+    highlights: ['Mountain views']
+};
+
+describe('POST /api/trips', () => {
+    beforeEach(() => {
+        expect(getDb().databaseName).toBe('kizuna-rail-test');
+    });
+
+    test('allows an administrator to create a trip', async () => {
+        const agent = await loginAs('admin');
+
+        const collection = getDb().collection('trips');
+        const originalCount = await collection.countDocuments();
+
+        const response = await agent
+            .post('/api/trips')
+            .send({
+                ...CREATE_TRIP_PAYLOAD,
+                id: 'client-provided-id'
+            });
+
+        expect(response.status).toBe(201);
+        expect(response.body).toMatchObject(CREATE_TRIP_PAYLOAD);
+        expect(typeof response.body.id).toBe('string');
+        expect(response.body.id).toBeTruthy();
+        expect(response.body.id).not.toBe('client-provided-id');
+
+        expect(await findSavedTrip('client-provided-id')).toBeNull();
+
+        const saved = await findSavedTrip(response.body.id);
+
+        expect(saved).not.toBeNull();
+        expect(saved).toMatchObject(CREATE_TRIP_PAYLOAD);
+
+        expect(await collection.countDocuments())
+            .toBe(originalCount + 1);
+    });
+
+    test.each([
+        ['missing name', { name: undefined },
+            'Missing or invalid required trip fields.'],
+
+        ['negative distance', { distance: -1 },
+            'Distance must be a positive number.'],
+
+        ['distance as a string', { distance: '150' },
+            'Distance must be a positive number.'],
+
+        ['empty operating months', { operatingMonths: [] },
+            'Operating months must contain valid months (1-12).'],
+
+        ['invalid operating month', { operatingMonths: [4, 13] },
+            'Operating months must contain valid months (1-12).'],
+
+        ['nonexistent station', { startStation: 'nonexistent-station' },
+            'Start and end stations must exist.'],
+
+        ['invalid highlights', { highlights: 'Mountain views' },
+            'Invalid optional trip fields.']
+    ])('rejects creation with %s', async (_label, changes, message) => {
+        const agent = await loginAs('admin');
+        const collection = getDb().collection('trips');
+        const originalCount = await collection.countDocuments();
+
+        const response = await agent
+            .post('/api/trips')
+            .send({ ...CREATE_TRIP_PAYLOAD, ...changes });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(message);
+
+        expect(await collection.countDocuments())
+            .toBe(originalCount);
+
+        expect(await collection.findOne({
+            name: CREATE_TRIP_PAYLOAD.name
+        })).toBeNull();
+    });
+
+    test.each([
+        ['signed-out visitor', null, 401,
+            'Authentication required.'],
+
+        ['customer', 'customer', 403,
+            'Access denied. Insufficient permissions.']
+    ])('blocks creation by a %s', async (_label, role, status, message) => {
+        const client = role
+            ? await loginAs(role)
+            : request(app);
+
+        const collection = getDb().collection('trips');
+        const originalCount = await collection.countDocuments();
+
+        const response = await client
+            .post('/api/trips')
+            .send(CREATE_TRIP_PAYLOAD);
+
+        expect(response.status).toBe(status);
+        expect(response.body.message).toBe(message);
+
+        expect(await collection.countDocuments())
+            .toBe(originalCount);
+
+        expect(await collection.findOne({
+            name: CREATE_TRIP_PAYLOAD.name
+        })).toBeNull();
     });
 });
