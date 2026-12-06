@@ -10,7 +10,8 @@ import {
 import {
     getAllSchedules,
     getSchedulesForTrip,
-    getSchedulesForTripAndMonth
+    getSchedulesForTripAndMonth,
+    getScheduleById
 } from '../controllers/schedules.js';
 
 import {
@@ -443,6 +444,31 @@ router.get('/trips/:id/schedules', (req, res) => {
  *         description: Internal server error.
  */
 router.get('/schedules', getAllSchedules);
+
+/**
+ * @openapi
+ * /schedules/{id}:
+ *   get:
+ *     summary: Get one schedule by ID
+ *     description: Returns a single schedule from the Kizuna Rail database.
+ *     tags:
+ *       - Schedules
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: The unique numeric schedule ID.
+ *     responses:
+ *       '200':
+ *         description: Successfully retrieved the schedule.
+ *       '404':
+ *         description: Schedule not found.
+ *       '500':
+ *         description: Internal server error.
+ */
+router.get('/schedules/:id', getScheduleById);
 
 /**
  * @openapi

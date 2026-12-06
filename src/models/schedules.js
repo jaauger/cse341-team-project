@@ -47,3 +47,7 @@ export const unassignSchedulesForTrip = async (tripId) => {
         { $set: { tripId: 'unassigned' } }
     );
 };
+
+export const getScheduleById = async (id) => {
+    return Schedule.findOne({ id }).lean();
+};
