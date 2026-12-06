@@ -35,6 +35,137 @@ describe('GET /api/trips', () => {
         await seedTrips();
     });
 
+    test.each([
+        [1, 1, 12, true],
+        [50, 12, 1, false]
+    ])('accepts a page size of %i', async (
+        limit, expectedLength, totalPages, hasNextPage
+    ) => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ limit });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips).toHaveLength(expectedLength);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 12,
+            totalPages,
+            currentPage: 1,
+            itemsPerPage: limit,
+            hasNextPage,
+            hasPreviousPage: false
+        });
+    });
+
+    test('normalizes whitespace in keyword searches', async () => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ search: '  bridges  ' });
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.trips.map(trip => trip.id))
+            .toEqual(['TEST-09', 'TEST-11']);
+
+        expect(response.body.query.search).toBe('bridges');
+        expect(response.body.pagination.totalItems).toBe(2);
+    });
+
+    test('treats empty search and all filters as unfiltered', async () => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({
+                search: '   ',
+                region: 'all',
+                season: 'all'
+            });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips).toHaveLength(10);
+        expect(response.body.pagination.totalItems).toBe(12);
+
+        expect(response.body.query).toEqual({
+            search: '',
+            filters: {},
+            sortBy: 'name',
+            sortOrder: 'asc'
+        });
+    });
+
+    test('returns a partial final page with combined filters', async () => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({
+                search: 'Trip',
+                region: 'central',
+                season: 'autumn',
+                page: 2,
+                limit: 3
+            });
+
+        expect(response.status).toBe(200);
+
+        expect(response.body.trips.map(trip => trip.id))
+            .toEqual(['TEST-04']);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 4,
+            totalPages: 2,
+            currentPage: 2,
+            itemsPerPage: 3,
+            hasNextPage: false,
+            hasPreviousPage: true
+        });
+    });
+
+    test('returns complete metadata when a keyword matches no trips', async () => {
+        const response = await request(app)
+            .get('/api/trips')
+            .query({ search: 'nonexistent-keyword', limit: 3 });
+
+        expect(response.status).toBe(200);
+        expect(response.body.trips).toEqual([]);
+
+        expect(response.body.pagination).toEqual({
+            totalItems: 0,
+            totalPages: 0,
+            currentPage: 1,
+            itemsPerPage: 3,
+            hasNextPage: false,
+            hasPreviousPage: false
+        });
+    });
+
+    test('preserves secondary ID ordering across pages', async () => {
+        const expected = await getDb()
+            .collection('trips')
+            .find({ region: 'central' })
+            .sort({ _id: 1 })
+            .toArray();
+
+        expect(expected).toHaveLength(4);
+
+        const first = await request(app)
+            .get('/api/trips')
+            .query({ region: 'central', sortBy: 'region', page: 1, limit: 2 });
+
+        const second = await request(app)
+            .get('/api/trips')
+            .query({ region: 'central', sortBy: 'region', page: 2, limit: 2 });
+
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
+
+        const ids = [
+            ...first.body.trips.map(trip => trip.id),
+            ...second.body.trips.map(trip => trip.id)
+        ];
+
+        expect(ids).toEqual(expected.map(trip => trip.id));
+        expect(new Set(ids).size).toBe(4);
+    });
+
     test('returns default pagination metadata', async () => {
         const response = await request(app).get('/api/trips');
 
