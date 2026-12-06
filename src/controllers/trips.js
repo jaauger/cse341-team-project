@@ -2,8 +2,12 @@ import {
     getPaginatedTrips as findPaginatedTrips,
     getTripById as findTripById,
     updateTrip as updateTripInDb,
-    deleteTrip as deleteTripFromDb
+    deleteTrip as deleteTripFromDb,
+    createTrip as createTripInDb
 } from '../models/trips.js';
+
+import { randomUUID } from 'node:crypto';
+import { getStationById } from '../models/stations.js';
 
 import {
     updateSchedulesForTrip,
@@ -259,5 +263,102 @@ export const deleteTrip = async (req, res) => {
     } catch (error) {
         console.error('Error deleting trip:', error);
         return res.status(500).json({ message: 'Failed to delete trip.' });
+    }
+};
+
+export const createTrip = async (req, res) => {
+    try {
+        const {
+            name,
+            startStation,
+            endStation,
+            region,
+            duration,
+            distance,
+            operatingMonths,
+            imageUrl,
+            bestSeason,
+            description,
+            highlights
+        } = req.body ?? {};
+
+        const requiredStrings = [
+            name, startStation, endStation,
+            region, duration, imageUrl
+        ];
+
+        if (requiredStrings.some(
+            value => typeof value !== 'string' || !value.trim()
+        )) {
+            return res.status(400).json({
+                message: 'Missing or invalid required trip fields.'
+            });
+        }
+
+        if (!Number.isFinite(distance) || distance <= 0) {
+            return res.status(400).json({
+                message: 'Distance must be a positive number.'
+            });
+        }
+
+        if (!Array.isArray(operatingMonths) ||
+            operatingMonths.length === 0 ||
+            operatingMonths.some(month =>
+                !Number.isInteger(month) || month < 1 || month > 12
+            )) {
+            return res.status(400).json({
+                message: 'Operating months must contain valid months (1-12).'
+            });
+        }
+
+        const origin = await getStationById(startStation.trim());
+        const destination = await getStationById(endStation.trim());
+
+        if (!origin || !destination) {
+            return res.status(400).json({
+                message: 'Start and end stations must exist.'
+            });
+        }
+
+        if ((bestSeason !== undefined && typeof bestSeason !== 'string') ||
+            (description !== undefined && typeof description !== 'string') ||
+            (highlights !== undefined &&
+                (!Array.isArray(highlights) ||
+                    highlights.some(item => typeof item !== 'string')))) {
+            return res.status(400).json({
+                message: 'Invalid optional trip fields.'
+            });
+        }
+
+        const createdTrip = await createTripInDb({
+            id: randomUUID(),
+            name: name.trim(),
+            startStation: startStation.trim(),
+            endStation: endStation.trim(),
+            region: region.trim(),
+            duration: duration.trim(),
+            distance,
+            operatingMonths,
+            imageUrl: imageUrl.trim(),
+            bestSeason: bestSeason?.trim(),
+            description: description?.trim(),
+            highlights
+        });
+
+        return res.status(201).json(createdTrip);
+
+    } catch (error) {
+        if (error.name === 'ValidationError' ||
+            error.name === 'CastError') {
+            return res.status(400).json({
+                message: 'Invalid trip data.'
+            });
+        }
+
+        console.error('Error creating trip:', error);
+
+        return res.status(500).json({
+            message: 'Failed to create trip.'
+        });
     }
 };

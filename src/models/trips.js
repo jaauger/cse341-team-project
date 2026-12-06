@@ -82,3 +82,7 @@ export const updateTrip = async (id, tripData) => {
 export const deleteTrip = async (id) => {
     return trip.findOneAndDelete({ id }).lean();
 };
+
+export const createTrip = async (tripData) => {
+    return await trip.create(tripData);
+};
